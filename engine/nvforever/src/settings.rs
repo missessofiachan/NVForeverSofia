@@ -773,6 +773,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-fireteam-roles",
+            group: GROUP_WORLD,
+            label: "Sofia AI: Fireteam Pin & Push",
+            note: "On: automatic/rifle fighters extend suppressive cover prefire while shotgun/melee squadmates exploit the suppression window to push angles.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::sofia_fireteam_roles(),
+            set: |_, on| fnv_sim::custom_tweaks::set_sofia_fireteam_roles(on),
+            slider: None,
+        },
+    );
+
     const AI_SKILL_CHOICES: &[(&str, u32)] = &[
         ("Very Easy", 0),
         ("Easy", 1),

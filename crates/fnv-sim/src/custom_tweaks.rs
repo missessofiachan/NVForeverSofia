@@ -35,6 +35,7 @@ static SOFIA_BATTLE_ECHO: AtomicBool = AtomicBool::new(true);
 static SOFIA_SMART_LAUNCHERS: AtomicBool = AtomicBool::new(true);
 static SOFIA_FLUSH_GRENADES: AtomicBool = AtomicBool::new(true);
 static SOFIA_COVER_PREFIRE: AtomicBool = AtomicBool::new(true);
+static SOFIA_FIRETEAM_ROLES: AtomicBool = AtomicBool::new(true);
 static SOFIA_SMART_RETREAT: AtomicBool = AtomicBool::new(true);
 static SOFIA_DOOR_HOLD: AtomicBool = AtomicBool::new(true);
 static SOFIA_GROUP_LOOT: AtomicBool = AtomicBool::new(false);
@@ -725,6 +726,43 @@ pub fn sofia_take_flush_slot(actor_id: u32, clock: f32) -> bool {
     true
 }
 
+/// Sofia AI Suite — Squad Fireteam Roles (Pin & Push) toggle.
+pub fn sofia_fireteam_roles() -> bool {
+    SOFIA_FIRETEAM_ROLES.load(Ordering::Relaxed)
+}
+
+pub fn set_sofia_fireteam_roles(on: bool) {
+    SOFIA_FIRETEAM_ROLES.store(on, Ordering::Relaxed);
+}
+
+static SOFIA_PIN_WINDOW: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new();
+
+/// Record that a pinner is suppressing `target_id` so nearby pushers can advance.
+pub fn sofia_note_pinning(target_id: u32, clock: f32) {
+    if !sofia_fireteam_roles() {
+        return;
+    }
+    let m = SOFIA_PIN_WINDOW.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut g) = m.lock() {
+        if g.len() > 256 {
+            g.retain(|_, &mut until| clock < until);
+        }
+        g.insert(target_id, clock + 2.0);
+    }
+}
+
+/// True when a squadmate is actively pinning `target_id` right now.
+pub fn sofia_target_is_pinned(target_id: u32, clock: f32) -> bool {
+    if !sofia_fireteam_roles() {
+        return false;
+    }
+    SOFIA_PIN_WINDOW
+        .get()
+        .and_then(|m| m.lock().ok())
+        .and_then(|g| g.get(&target_id).copied())
+        .is_some_and(|until| clock < until)
+}
+
 /// Sofia AI Suite — Suppressive Blind-Fire on Last Known Position toggle.
 pub fn sofia_cover_prefire() -> bool {
     SOFIA_COVER_PREFIRE.load(Ordering::Relaxed)
@@ -758,7 +796,8 @@ pub fn sofia_prefire_target(actor_id: u32, target_id: u32, clock: f32) -> Option
     let g = m.lock().ok()?;
     let &(tid, pos, seen_at) = g.get(&actor_id)?;
     let elapsed = clock - seen_at;
-    (tid == target_id && elapsed > 0.05 && elapsed <= 2.5).then_some(pos)
+    let window = if sofia_fireteam_roles() { 4.5 } else { 2.5 };
+    (tid == target_id && elapsed > 0.05 && elapsed <= window).then_some(pos)
 }
 
 /// Sofia AI Suite — Squad-Cohesive Retreat & Cornered "Last Stand" toggle.

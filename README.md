@@ -203,6 +203,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Suppressive cover prefire** (`sofia-cover-prefire`): Gunners keep firing suppressive bursts at your last-seen cover edge for `~2.5s` after you duck out of sight.
 - **Squad-cohesive retreat & last stand** (`sofia-smart-retreat`): Wounded enemies fall back toward living squadmates (70% away / 30% toward allies) and snap into a cornered Last Stand instead of cowering endlessly.
 - **Doorway hold for backup** (`sofia-door-hold`): Lone gunmen approaching narrow doorways/chokepoints hold back briefly for nearby teammates to stack up instead of trickling in one-by-one.
+- **Fireteam Pin & Push** (`sofia-fireteam-roles`): Automatic/rifle fighters extend suppressive `sofia-cover-prefire` while shotgun/melee squadmates exploit the suppression window to push angles.
 
 ## Native Linux Build & Install
 

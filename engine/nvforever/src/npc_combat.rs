@@ -3198,6 +3198,9 @@ pub(crate) fn fight(
                         None
                     };
                     let mut trigger = (ready || prefire_lkp.is_some()) && !reloading && pull;
+                    if trigger && (prefire_lkp.is_some() || ws.automatic) {
+                        fnv_sim::custom_tweaks::sofia_note_pinning(target.0, clock);
+                    }
                     // A wall in the way holds the shot (`combat_tactics` module notes),
                     // looked at as the trigger is pulled, not every frame; the shot goes
                     // at the point the line is clear to. Under `sofia-cover-prefire`, a
