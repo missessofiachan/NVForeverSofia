@@ -175,14 +175,31 @@ impl Game<'_> {
     /// quest-event or friendly actors are never cloned.
     pub(crate) fn multiply_cell_enemies(&mut self, cell: FormId) {
         let mult = fnv_sim::custom_tweaks::enemy_spawn_mult();
-        if mult <= 1 || !fnv_sim::custom_tweaks::mark_cell_multiplied(cell.0) {
-            return;
-        }
-        // Prevent double-multiplying when reloading a save that already has runtime clones
-        // (FormID >= 0xFF00_0000) in this cell.
+        let max_extra = fnv_sim::custom_tweaks::enemy_spawn_cap();
+        let target_cap = if mult <= 1 {
+            0
+        } else if max_extra > 0 {
+            max_extra as usize
+        } else {
+            usize::MAX
+        };
+
         let mut existing = Vec::new();
         self.world.changed_in_cell(cell, &mut existing);
-        if existing.into_iter().any(|id| id.0 >= 0xFF00_0000 && self.present(id)) {
+        let clones: Vec<FormId> = existing
+            .into_iter()
+            .filter(|&id| id.0 >= 0xFF00_0000 && self.present(id) && !self.is_dead(id))
+            .collect();
+
+        if clones.len() > target_cap {
+            let trimmed = clones.len() - target_cap;
+            for &id in &clones[target_cap..] {
+                let _ = crate::functions::refs::disable_ref(self, id, false);
+            }
+            tracing::info!("sofia spawn-mult: cell {cell} -{trimmed} excess clones (cap {target_cap})");
+            return;
+        }
+        if mult <= 1 || clones.len() >= target_cap {
             return;
         }
         self.sync_player_level();
@@ -219,12 +236,16 @@ impl Game<'_> {
                 Some((concrete_base, p.pos, p.rot))
             })
             .collect();
+        let desired = candidates.len().saturating_mul((mult - 1) as usize).min(target_cap);
+        let needed = desired.saturating_sub(clones.len());
+        if needed == 0 {
+            return;
+        }
         let extra_copies = mult - 1;
-        let mut spawned = 0u32;
-        let max_extra = fnv_sim::custom_tweaks::enemy_spawn_cap();
+        let mut spawned = 0usize;
         for (base, pos, rot) in candidates {
             for i in 0..extra_copies {
-                if max_extra > 0 && spawned >= max_extra {
+                if spawned >= needed {
                     break;
                 }
                 let angle = (i as f32) * std::f32::consts::TAU / (extra_copies as f32);
