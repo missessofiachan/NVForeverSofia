@@ -170,6 +170,15 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Realistic spread & recoil bloom** (`sofia-realistic-spread`, `spread-bloom-cap`, `spread-settle-time`): Tight ADS first-shot precision with sustained-fire bloom, movement/crouch, Strength requirement, crippled arm, and weapon condition modifiers.
 - **Armor & body over-penetration** (`sofia-overpenetration`, `overpen-max-targets`): Kinetic/DT/body-resistance pass-through with damage & velocity decay, exit deflection, Hollow Point non-penetration, and double-hit prevention.
 
+### Gameplay → Sofia Stealth
+- **Detection indicators above heads** (`sofia-stealth-indicators`): Ubisoft-style directional detection ring around the crosshair (pointing toward NPCs spotting you, shifting white → amber → red) plus overhead filling suspicion bars and `?` / `!` icons above visible NPCs.
+- **Peripheral vision & darkness stealth** (`sofia-stealth-vision`, `sofia-stealth-fov`, `sofia-stealth-detection-time`): Non-linear peripheral vision cone (`75°`–`130°`), darkness/crouch/motion sight scaling, and configurable base detection time (`0.4s`–`2.5s`).
+- **Action suspicion multipliers** (`sofia-stealth-actions`): Drawn weapons (`1.75x`), dragging bodies (`2.5x`), and recent shots (`3.0x`) speed up NPC detection.
+- **Wall-attenuated hearing & sound error** (`sofia-stealth-hearing`): Walls muffle sound (`0.4x`), faint sounds trigger a glance instead of full alert, and distant sounds have location error.
+- **Silent crouch footsteps** (`sofia-stealth-silent-crouch`): Crouching silences movement footsteps; only fast movement/sprinting is audible.
+- **Smart search & single-responder noise** (`sofia-stealth-smart-search`): NPCs predict lost-target movement along velocity, search outward in sectors, and send only 1 guard for low-priority noises.
+- **Corpse discovery alerts** (`sofia-stealth-body-discovery`): Guards spotting a dead comrade enter heightened search/alert mode.
+
 ### Gameplay → Sofia AI Suite
 - **AI skill difficulty** (`ai-skill-difficulty`): `Very Easy`–`Very Hard` scales NPC weapon skill for shot spread and melee attack chances, without changing damage.
 - **Tactical enemy approach** (`tactical-ai-approach`): Ranged fighters use spread-out flank approaches, including beyond weapon range.
