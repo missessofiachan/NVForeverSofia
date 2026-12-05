@@ -206,7 +206,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 
 ## Native Linux Build & Install
 
-To compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-core Core Ultra 7 265K / 32GB RAM / RTX 4080 Super) and install them to `/var/mnt/nvme-game-1/nvfor/`:
+To compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-core Core Ultra 7 265K / 32GB RAM / RTX 4080 Super) using `nightly`, `sccache`, and `clang` + `mold` inside the `fedora` distrobox, and install them to `/var/mnt/nvme-game-1/nvfor/`:
 
 ```bash
 ./build-and-install.sh
