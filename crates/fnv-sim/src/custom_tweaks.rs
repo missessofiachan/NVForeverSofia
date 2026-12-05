@@ -105,6 +105,16 @@ pub fn set_shop_caps_mult(mult: u32) {
     SHOP_CAPS_MULT.store(mult.clamp(1, 20), Ordering::Relaxed);
 }
 
+static SHOP_STOCK_MULT: AtomicU32 = AtomicU32::new(1);
+
+pub fn shop_stock_mult() -> u32 {
+    SHOP_STOCK_MULT.load(Ordering::Relaxed).clamp(1, 20)
+}
+
+pub fn set_shop_stock_mult(mult: u32) {
+    SHOP_STOCK_MULT.store(mult.clamp(1, 20), Ordering::Relaxed);
+}
+
 pub fn all_cells_reset() -> bool {
     ALL_CELLS_RESET.load(Ordering::Relaxed)
 }

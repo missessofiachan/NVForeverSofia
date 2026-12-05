@@ -1454,14 +1454,29 @@ impl<'a> World<'a> {
         for (id, base) in due {
             let mut inv = self.roll_inventory(base, self.item_level(id))?;
             let caps_mult = crate::custom_tweaks::shop_caps_mult();
-            if caps_mult > 1 {
+            let stock_mult = crate::custom_tweaks::shop_stock_mult();
+            if caps_mult > 1 || stock_mult > 1 {
                 if let Some(ref mut rolled) = inv {
                     const CAPS: FormId = FormId(0x0000_000F);
-                    let base_caps = rolled.count(CAPS);
-                    if base_caps > 0 {
-                        let extra = base_caps.saturating_mul((caps_mult - 1) as i32);
-                        if extra > 0 {
-                            rolled.add(CAPS, extra);
+                    if caps_mult > 1 {
+                        let base_caps = rolled.count(CAPS);
+                        if base_caps > 0 {
+                            let extra = base_caps.saturating_mul((caps_mult - 1) as i32);
+                            if extra > 0 {
+                                rolled.add(CAPS, extra);
+                            }
+                        }
+                    }
+                    if stock_mult > 1 {
+                        let items: Vec<(FormId, i32)> = rolled
+                            .iter()
+                            .filter(|&(item, count)| item != CAPS && count > 0)
+                            .collect();
+                        for (item, count) in items {
+                            let extra = count.saturating_mul((stock_mult - 1) as i32);
+                            if extra > 0 {
+                                rolled.add(item, extra);
+                            }
                         }
                     }
                 }

@@ -210,6 +210,36 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    add_choice_list(
+        app,
+        Setting {
+            key: "shop-stock-mult",
+            group: GROUP_WORLD,
+            label: "Store stock multiplier",
+            note: "Multiplies merchant item stock quantities (excluding caps) whenever shop stock restocks (1x = vanilla).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| CAPS_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{}x", fnv_sim::custom_tweaks::shop_stock_mult()),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('x').parse::<u32>().unwrap_or(1);
+                fnv_sim::custom_tweaks::set_shop_stock_mult(val);
+                true
+            },
+            save: |_| format!("{}x", fnv_sim::custom_tweaks::shop_stock_mult()),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('x').parse::<u32>().unwrap_or(1);
+                fnv_sim::custom_tweaks::set_shop_stock_mult(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
     add_setting(
         app,
         Setting {
