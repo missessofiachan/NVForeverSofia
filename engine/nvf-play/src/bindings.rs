@@ -227,7 +227,7 @@ pub const GAME_CONTROLS: [(Control, &str, u32); 69] = [
     (Control::PipBoyGlance, "Pip-Boy Glance", 0xFFFFFFFF),
     (Control::Sprint, "Sprint", 0xFFFFFFFF),
     (Control::BulletTime, "Bullet Time", 0xFFFFFFFF),
-    (Control::NightVision, "Night Vision", 0x31),
+    (Control::NightVision, "Night Vision", 0x0031FFFF),
     (Control::PhotoMode, "Photo Mode", 0xFFFFFFFF),
     // Q and E, in the glance's input mode only (`Control::in_glance`).
     (Control::GlancePagePrev, "Glance Previous Page", 0x0010FFFF),

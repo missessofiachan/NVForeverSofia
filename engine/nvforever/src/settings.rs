@@ -2266,7 +2266,7 @@ fn tick_sofia_nvg(
     }
     let Some(world) = world else { return };
     let imad = *state.0.get_or_insert_with(|| {
-        ["NVDLC04RiotGearHelmetISFX", "NightVisionISFX", "ScopeNightVisionISFX"]
+        ["NVDLC04RiotGearHelmetISFX", "NVDLC04EliteRiotGearISFX", "NightScopeISFX", "NightVisionISFX"]
             .into_iter()
             .find_map(|edid| fnv_world::image_modifier::find_image_modifier(world.lo, world.schema, edid))
     });
