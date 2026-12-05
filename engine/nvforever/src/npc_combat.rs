@@ -2504,8 +2504,13 @@ pub(crate) fn fight(
                     }
                 }
                 // Flank places for a group's gunmen not in cover.
-                // Out of reach it closes in straight, not round to a flank (§16).
-                if want_post.is_none() && mates.len() >= 2 && range_hold != Some(RangeHold::Far) && !barred(t, PostKind::Flank) {
+                // Out of reach it closes in straight, unless `tactical-ai-approach` is on.
+                let tactical_approach = fnv_sim::custom_tweaks::tactical_ai_approach();
+                if want_post.is_none()
+                    && (mates.len() >= 2 || tactical_approach)
+                    && (range_hold != Some(RangeHold::Far) || tactical_approach)
+                    && !barred(t, PostKind::Flank)
+                {
                     t.flank_in -= dt;
                     let current = g.awareness.tactics.posts.get(&me).copied().filter(|p| p.kind == PostKind::Flank);
                     // Crouched to fire, it keeps the place it has (§14.2).

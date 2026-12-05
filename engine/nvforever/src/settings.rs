@@ -965,6 +965,50 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     );
 }
 
+/// Runtime system for `bullet-time`: hold `B` during gameplay to slow `Time<Virtual>` to
+/// `bullet-time-speed` while draining `bullet-time-drain` AP per real second.
+fn tick_sofia_bullet_time(
+    keys: Res<ButtonInput<KeyCode>>,
+    real: Res<Time<Real>>,
+    mut clock: ResMut<Time<Virtual>>,
+    mut script: Option<ResMut<nvf_play::script::ScriptState>>,
+    mut sim: Option<ResMut<nvf_play::sim::SimState>>,
+    mut active: Local<bool>,
+) {
+    let enabled = fnv_sim::custom_tweaks::bullet_time();
+    let held = enabled && keys.pressed(KeyCode::KeyB);
+    let mut should_slow = false;
+    if held && !clock.is_paused() {
+        if let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) {
+            if rt.game.menu.is_none() && rt.game.dialogue.is_none() {
+                let drain = fnv_sim::custom_tweaks::bullet_time_drain() as f64;
+                if drain <= 0.0 {
+                    should_slow = true;
+                } else {
+                    let cost = drain * f64::from(real.delta_secs());
+                    let ap = nvf_play::script::with_world(rt, sim, |rt| {
+                        fnv_game::functions::actor_value(&mut rt.game, fnv_sim::FormId::PLAYER_REF, fnv_game::actor_values::ACTION_POINTS).unwrap_or(0.0)
+                    });
+                    if ap > 0.5 {
+                        nvf_play::script::with_world(rt, sim, |rt| {
+                            fnv_game::functions::add_actor_value_damage(&mut rt.game, fnv_sim::FormId::PLAYER_REF, fnv_game::actor_values::ACTION_POINTS, cost.min(ap));
+                        });
+                        should_slow = true;
+                    }
+                }
+            }
+        }
+    }
+    if should_slow {
+        let speed = (fnv_sim::custom_tweaks::bullet_time_speed_pct() as f32 / 100.0).clamp(0.1, 0.75);
+        clock.set_relative_speed(speed);
+        *active = true;
+    } else if *active {
+        clock.set_relative_speed(1.0);
+        *active = false;
+    }
+}
+
 /// List the renderer's switches: those whose module is part of this run.
 pub fn register(app: &mut App) {
     let given = given_switches(app.world().resource::<Args>(), &crate::command_line());
@@ -1035,6 +1079,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
+    app.add_systems(Update, tick_sofia_bullet_time);
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {
