@@ -91,11 +91,13 @@ pub fn set_stealth_dir_ring(on: bool) {
     STEALTH_DIR_RING.store(on, Ordering::Relaxed);
 }
 
+/// Max distance in game units (`0` = Perception-based, matching the compass).
 pub fn stealth_indicator_range() -> f32 {
-    STEALTH_INDICATOR_RANGE.load(Ordering::Relaxed).clamp(500, 10000) as f32
+    let v = STEALTH_INDICATOR_RANGE.load(Ordering::Relaxed);
+    if v == 0 { 0.0 } else { v.clamp(500, 10000) as f32 }
 }
 pub fn set_stealth_indicator_range(dist: u32) {
-    STEALTH_INDICATOR_RANGE.store(dist.clamp(500, 10000), Ordering::Relaxed);
+    STEALTH_INDICATOR_RANGE.store(if dist == 0 { 0 } else { dist.clamp(500, 10000) }, Ordering::Relaxed);
 }
 
 // ---------------------------------------------------------------------------

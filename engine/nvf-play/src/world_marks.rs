@@ -473,6 +473,14 @@ fn on_screen(cam: &Camera, t: &GlobalTransform, size: Vec2, p: [f32; 3]) -> Opti
     Some((s, in_front))
 }
 
+fn effective_stealth_range(objectives: Option<&crate::compass::ObjectiveWorldTargets>) -> f32 {
+    let cfg = fnv_sim::sofia_stealth::stealth_indicator_range();
+    if cfg > 0.0 {
+        return cfg;
+    }
+    objectives.map(|o| o.1).filter(|&r| r > 0.0).unwrap_or(1500.0)
+}
+
 /// Ubisoft-style stealth detection HUD:
 /// - Directional detection bars on a ring around the center crosshair pointing toward every
 ///   suspicious/detected NPC (even behind or off-screen), growing and shifting white → amber → red.
@@ -481,6 +489,7 @@ fn draw_stealth_hud(
     mut commands: Commands,
     sim: Option<Res<SimState>>,
     script: Option<Res<crate::script::ScriptState>>,
+    objectives: Option<Res<crate::compass::ObjectiveWorldTargets>>,
     state: Res<State<PlayState>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -518,7 +527,7 @@ fn draw_stealth_hud(
         let at = [r.pos[0], r.pos[1], r.pos[2] + HEAD_HEIGHT + HEAD_TOP + 22.0];
         let world_pos = space::to_bevy(at);
         let dist = world_pos.distance(eye);
-        let max_range = fnv_sim::sofia_stealth::stealth_indicator_range();
+        let max_range = effective_stealth_range(objectives.as_deref());
         if dist > max_range {
             continue;
         }
@@ -701,7 +710,7 @@ fn draw(
                     let Some(r) = sim_ref.world.peek(detector) else { continue };
                     let at = [r.pos[0], r.pos[1], r.pos[2] + HEAD_HEIGHT + HEAD_TOP + 22.0];
                     let dist = space::to_bevy(at).distance(eye);
-                    let max_range = fnv_sim::sofia_stealth::stealth_indicator_range();
+                    let max_range = effective_stealth_range(objectives.as_deref());
                     let Some(fade) = tag_fade(dist, max_range * 0.5, max_range) else { continue };
                     let Some((s, true)) = on_screen(cam, ct, size, at) else { continue };
                     if !(0.0..=1.0).contains(&s.x) || !(0.0..=1.0).contains(&s.y) {

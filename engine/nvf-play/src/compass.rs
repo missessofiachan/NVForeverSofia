@@ -232,7 +232,7 @@ pub struct CompassNear(pub Vec<Near>);
 /// 3D world-space active-quest targets in the current cell/worldspace, used by
 /// `world_marks` when `objective-markers` is enabled.
 #[derive(Resource, Default, Debug, Clone)]
-pub struct ObjectiveWorldTargets(pub Vec<([f32; 3], Option<u32>)>);
+pub struct ObjectiveWorldTargets(pub Vec<([f32; 3], Option<u32>)>, pub f32);
 
 /// The marks of `near` on the compass for a player at `here` facing `heading`
 /// (degrees), each actor at its body's feet in `bodies` when it has one, sorted by kind
@@ -720,6 +720,7 @@ fn gather(
     }
     near.0 = found_near;
     objectives.0 = found_objectives;
+    objectives.1 = (perception * ACTOR_RANGE_PER_PERCEPTION).max(300.0);
 }
 
 /// Where the marks stand this frame (see the module notes): from the last look's

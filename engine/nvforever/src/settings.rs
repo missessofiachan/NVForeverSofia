@@ -1393,14 +1393,14 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
-    const STEALTH_RANGE_CHOICES: &[(&str, u32)] = &[("1000", 1000), ("1500", 1500), ("2500", 2500), ("4000", 4000), ("6000", 6000)];
+    const STEALTH_RANGE_CHOICES: &[(&str, u32)] = &[("Perception", 0), ("1000", 1000), ("1500", 1500), ("2500", 2500), ("4000", 4000), ("6000", 6000)];
     add_choice_list(
         app,
         Setting {
             key: "sofia-stealth-indicator-range",
             group: GROUP_WORLD,
             label: "Detection indicator distance",
-            note: "Max distance (in game units) at which overhead & directional stealth indicators appear (default 2500).",
+            note: "Max distance at which overhead & directional stealth indicators appear (Perception = Perception x 300, matching the compass).",
             switches: "",
             get: |_| false,
             set: |_, _| {},
@@ -1408,15 +1408,29 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
         ChoiceList {
             names: |_| STEALTH_RANGE_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
-            chosen: |_| format!("{}", fnv_sim::sofia_stealth::stealth_indicator_range() as u32),
+            chosen: |_| {
+                let cur = fnv_sim::sofia_stealth::stealth_indicator_range() as u32;
+                if cur == 0 { "Perception".to_string() } else { format!("{cur}") }
+            },
             pick: |_, name| {
-                let val = name.trim().parse::<u32>().unwrap_or(2500);
+                let val = if name.trim().eq_ignore_ascii_case("Perception") {
+                    0
+                } else {
+                    name.trim().parse::<u32>().unwrap_or(2500)
+                };
                 fnv_sim::sofia_stealth::set_stealth_indicator_range(val);
                 true
             },
-            save: |_| format!("{}", fnv_sim::sofia_stealth::stealth_indicator_range() as u32),
+            save: |_| {
+                let cur = fnv_sim::sofia_stealth::stealth_indicator_range() as u32;
+                if cur == 0 { "Perception".to_string() } else { format!("{cur}") }
+            },
             load: |_, name| {
-                let val = name.trim().parse::<u32>().unwrap_or(2500);
+                let val = if name.trim().eq_ignore_ascii_case("Perception") {
+                    0
+                } else {
+                    name.trim().parse::<u32>().unwrap_or(2500)
+                };
                 fnv_sim::sofia_stealth::set_stealth_indicator_range(val);
                 true
             },
