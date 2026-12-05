@@ -337,7 +337,7 @@ pub(super) fn after_device(app: &mut App) {
         }
     };
 
-    let (raw_instance, raw_pd, raw_device) = unsafe {
+    let (raw_instance, raw_pd, raw_device, gipa, gdpa) = unsafe {
         let Some(hal_adapter) = adapter.as_hal::<wgpu::hal::api::Vulkan>() else {
             set_loader_state(DlssState::Unavailable(Unavailable::GpuNotSupported));
             return;
@@ -346,10 +346,13 @@ pub(super) fn after_device(app: &mut App) {
             set_loader_state(DlssState::Unavailable(Unavailable::GpuNotSupported));
             return;
         };
+        let shared = hal_adapter.shared_instance();
         (
-            hal_adapter.shared_instance().raw_instance().handle(),
+            shared.raw_instance().handle(),
             hal_adapter.raw_physical_device(),
             hal_device.raw_device().handle(),
+            shared.entry().static_fn().get_instance_proc_addr as *const c_void,
+            shared.raw_instance().fp_v1_0().get_device_proc_addr as *const c_void,
         )
     };
 
@@ -361,8 +364,8 @@ pub(super) fn after_device(app: &mut App) {
             raw_instance,
             raw_pd,
             raw_device,
-            std::ptr::null(),
-            std::ptr::null(),
+            gipa,
+            gdpa,
             NVSDK_NGX_VERSION_API,
             std::ptr::null(),
         );
