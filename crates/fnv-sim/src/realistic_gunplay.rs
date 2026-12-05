@@ -28,6 +28,35 @@ static SPREAD_SETTLE_TIME: AtomicU32 = AtomicU32::new(2.0_f32.to_bits());
 static OVERPENETRATION: AtomicBool = AtomicBool::new(false);
 static OVERPEN_MAX_TARGETS: AtomicU32 = AtomicU32::new(3);
 
+static SUBTICK_AIM: AtomicBool = AtomicBool::new(false);
+static SUBTICK_DYAW_BITS: AtomicU32 = AtomicU32::new(0);
+static SUBTICK_DPITCH_BITS: AtomicU32 = AtomicU32::new(0);
+
+pub fn subtick_aim() -> bool {
+    SUBTICK_AIM.load(Ordering::Relaxed)
+}
+pub fn set_subtick_aim(on: bool) {
+    SUBTICK_AIM.store(on, Ordering::Relaxed);
+}
+/// Record the player's camera `(dyaw, dpitch)` delta (radians) for the current frame.
+pub fn record_subtick_frame_delta(dyaw: f32, dpitch: f32) {
+    SUBTICK_DYAW_BITS.store(dyaw.to_bits(), Ordering::Relaxed);
+    SUBTICK_DPITCH_BITS.store(dpitch.to_bits(), Ordering::Relaxed);
+}
+/// Return the half-frame sub-tick click aim correction `(-0.5 * dyaw, -0.5 * dpitch)` when
+/// `sofia-subtick-aim` is enabled and the player rotated this frame.
+pub fn subtick_click_correction() -> Option<(f32, f32)> {
+    if !subtick_aim() {
+        return None;
+    }
+    let dyaw = f32::from_bits(SUBTICK_DYAW_BITS.load(Ordering::Relaxed));
+    let dpitch = f32::from_bits(SUBTICK_DPITCH_BITS.load(Ordering::Relaxed));
+    if dyaw.abs() < 1e-5 && dpitch.abs() < 1e-5 {
+        return None;
+    }
+    Some((-0.5 * dyaw.clamp(-0.35, 0.35), -0.5 * dpitch.clamp(-0.35, 0.35)))
+}
+
 pub fn realistic_ballistics() -> bool {
     REALISTIC_BALLISTICS.load(Ordering::Relaxed)
 }

@@ -4390,6 +4390,18 @@ pub(crate) fn fire(
                     shot::Leaving { origin: eye, aim, aim_point: point, aim_distance: vec::len(vec::sub(point, eye)), seen: Seen::ON_PATH, covered: false }
                 } else {
                     let world = view(&mut phys, script.as_deref(), Some(&sim));
+                    let eff_gun_dir = if vats_shot.is_none() {
+                        if let Some((cyaw, cpitch)) = fnv_sim::realistic_gunplay::subtick_click_correction() {
+                            let y = gun_dir[0].atan2(gun_dir[1]) + cyaw;
+                            let p = (gun_dir[2].clamp(-1.0, 1.0).asin() + cpitch).clamp(-1.55, 1.55);
+                            let cp = p.cos();
+                            [cp * y.sin(), cp * y.cos(), p.sin()]
+                        } else {
+                            gun_dir
+                        }
+                    } else {
+                        gun_dir
+                    };
                     let aim = match control.crosshair.as_ref() {
                         // VATS mode: from the eye straight at the mark (100 % accuracy).
                         _ if vats_shot.is_some() => {
@@ -4397,16 +4409,16 @@ pub(crate) fn fire(
                             if vec::len(d) > 1e-3 {
                                 vec::normalize(d)
                             } else {
-                                gun_dir
+                                eff_gun_dir
                             }
                         }
                         Some(cross) => {
-                            let (start, dir) = crate::control::Crosshair::ray(Some(cross), eye, gun_dir);
+                            let (start, dir) = crate::control::Crosshair::ray(Some(cross), eye, eff_gun_dir);
                             let end = vec::add(start, vec::scale(dir, reach));
                             let hit = world.ray(start, end, &[PLAYER]).map(|h| h.point);
                             crate::control::Crosshair::aim_from(eye, start, dir, reach, hit)
                         }
-                        None => gun_dir,
+                        None => eff_gun_dir,
                     };
                     let leaving = shot::leaving(&world, eye, aim, anim.muzzle, reach, Some(PLAYER), control.third_person_view());
                     // An arcing explosive round (a grenade launcher's) leaves the muzzle,

@@ -1187,6 +1187,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "sofia-subtick-aim",
+            group: GROUP_WORLD,
+            label: "Sub-tick mouse aim",
+            note: "On: compensates for half-frame mouse flick quantization when firing so fast flick shots land where you clicked instead of overshooting.",
+            switches: "",
+            get: |_| fnv_sim::realistic_gunplay::subtick_aim(),
+            set: |_, on| fnv_sim::realistic_gunplay::set_subtick_aim(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "sofia-realistic-ballistics",
             group: GROUP_WORLD,
             label: "Realistic ballistics",
@@ -2078,6 +2092,33 @@ fn tick_sofia_companion_revive(
     }
 }
 
+/// Runtime system for `sofia-subtick-aim`: tracks per-frame camera `(yaw, pitch)` delta so
+/// `combat.rs` can compensate for half-frame mouse flick quantization on shot frames.
+fn tick_sofia_subtick_aim(
+    player: Option<Res<nvf_play::player::Player>>,
+    mut prev: Local<Option<(f32, f32)>>,
+) {
+    if !fnv_sim::realistic_gunplay::subtick_aim() {
+        *prev = None;
+        return;
+    }
+    let Some(p) = player else {
+        *prev = None;
+        return;
+    };
+    if let Some((py, pp)) = *prev {
+        let mut dy = p.heading - py;
+        if dy > std::f32::consts::PI {
+            dy -= std::f32::consts::TAU;
+        } else if dy < -std::f32::consts::PI {
+            dy += std::f32::consts::TAU;
+        }
+        let dp = p.pitch - pp;
+        fnv_sim::realistic_gunplay::record_subtick_frame_delta(dy, dp);
+    }
+    *prev = Some((p.heading, p.pitch));
+}
+
 /// Runtime system for `sofia-stealth-lures`: when a player shot/object hits a world surface,
 /// turns and draws the nearest unaware guard within 650 units toward the impact point.
 fn tick_sofia_stealth_lures(
@@ -2203,7 +2244,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
-    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures));
+    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures, tick_sofia_subtick_aim));
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {
