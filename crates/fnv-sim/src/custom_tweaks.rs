@@ -38,6 +38,7 @@ static SOFIA_COVER_PREFIRE: AtomicBool = AtomicBool::new(true);
 static SOFIA_FIRETEAM_ROLES: AtomicBool = AtomicBool::new(true);
 static SOFIA_INPUT_BUFFER_MS: AtomicU32 = AtomicU32::new(80);
 static SOFIA_SWAPCHAIN_LATENCY: AtomicU32 = AtomicU32::new(0);
+static SOFIA_NVG_TOGGLE: AtomicBool = AtomicBool::new(true);
 static SOFIA_SMART_RETREAT: AtomicBool = AtomicBool::new(true);
 static SOFIA_DOOR_HOLD: AtomicBool = AtomicBool::new(true);
 static SOFIA_GROUP_LOOT: AtomicBool = AtomicBool::new(false);
@@ -771,6 +772,15 @@ pub fn sofia_swapchain_latency() -> u32 {
 
 pub fn set_sofia_swapchain_latency(frames: u32) {
     SOFIA_SWAPCHAIN_LATENCY.store(frames.min(3), Ordering::Relaxed);
+}
+
+/// Sofia Controls — Toggleable Night Vision (N / rebindable) for helmets & NVG mods.
+pub fn sofia_nvg_toggle() -> bool {
+    SOFIA_NVG_TOGGLE.load(Ordering::Relaxed)
+}
+
+pub fn set_sofia_nvg_toggle(on: bool) {
+    SOFIA_NVG_TOGGLE.store(on, Ordering::Relaxed);
 }
 
 /// Sofia AI Suite — Squad Fireteam Roles (Pin & Push) toggle.
