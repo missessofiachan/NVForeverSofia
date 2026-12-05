@@ -107,6 +107,7 @@ mod desktop {
         level: Option<u32>,
         hp_pct: Option<u32>,
         weapon: Option<&str>,
+        quest: Option<&str>,
         spot: Option<&str>,
         wasteland: Option<&str>,
     ) -> (String, String) {
@@ -124,11 +125,15 @@ mod desktop {
 
         let spot = spot.filter(|s| !s.is_empty());
         let wasteland = wasteland.filter(|s| !s.is_empty());
-        let state = match (spot, wasteland) {
+        let place = match (spot, wasteland) {
             (Some(s), Some(w)) if !s.eq_ignore_ascii_case(w) => format!("{s} ({w})"),
             (Some(s), _) => s.to_string(),
             (None, Some(w)) => w.to_string(),
             (None, None) => "Mojave Wasteland".to_string(),
+        };
+        let state = match quest.filter(|s| !s.is_empty()) {
+            Some(q) => format!("Quest: {q} • {place}"),
+            None => place,
         };
         (details, state)
     }
@@ -149,7 +154,7 @@ mod desktop {
             return;
         }
 
-        let (name, level, hp_pct, weapon, nearest) =
+        let (name, level, hp_pct, weapon, quest, nearest) =
             match script.as_mut().and_then(|s| s.rt.as_mut()) {
                 Some(rt) => {
                     let g = &mut rt.game;
@@ -165,6 +170,11 @@ mod desktop {
                         .weapon_equipped(FormId::PLAYER_REF)
                         .map(|id| g.data.name(id))
                         .filter(|s| !s.is_empty());
+                    let quest = g
+                        .ui
+                        .active_quest
+                        .map(|id| g.data.name(id))
+                        .filter(|s| !s.is_empty());
                     let nearest = match (streamer.as_ref(), world.as_ref(), cam.single().ok()) {
                         (Some(s), Some(w), Some(c)) if s.interior.is_none() => {
                             let pos = crate::world::bevy_to_game(c.translation());
@@ -172,9 +182,9 @@ mod desktop {
                         }
                         _ => None,
                     };
-                    (name, level, hp_pct, weapon, nearest)
+                    (name, level, hp_pct, weapon, quest, nearest)
                 }
-                None => (None, None, None, None, None),
+                None => (None, None, None, None, None, None),
             };
 
         let (spot, wasteland) = match (streamer.as_ref(), world.as_ref(), cam.single().ok()) {
@@ -209,6 +219,7 @@ mod desktop {
             level,
             hp_pct,
             weapon.as_deref(),
+            quest.as_deref(),
             spot.as_deref(),
             wasteland,
         );
@@ -244,12 +255,13 @@ mod desktop {
                     Some(12),
                     Some(87),
                     Some("9mm Pistol"),
+                    Some("Back in the Saddle"),
                     Some("Goodsprings"),
                     Some("Mojave Wasteland"),
                 ),
                 (
                     "Sofia • Lv. 12 • 87% HP • 9mm Pistol".into(),
-                    "Goodsprings (Mojave Wasteland)".into(),
+                    "Quest: Back in the Saddle • Goodsprings (Mojave Wasteland)".into(),
                 )
             );
             assert_eq!(
@@ -257,6 +269,7 @@ mod desktop {
                     Some("Sofia"),
                     Some(20),
                     Some(100),
+                    None,
                     None,
                     Some("Megaton"),
                     Some("Capital Wasteland"),
@@ -267,7 +280,7 @@ mod desktop {
                 )
             );
             assert_eq!(
-                format_presence(None, None, None, None, None, None),
+                format_presence(None, None, None, None, None, None, None),
                 ("In Menus".into(), "Fallout: New Vegas".into())
             );
         }
