@@ -18,6 +18,7 @@ pub const GRAVITY_UNITS_PER_SEC2: f32 = 9.81 * UNITS_PER_METER;
 // ---------------------------------------------------------------------------
 
 static REALISTIC_BALLISTICS: AtomicBool = AtomicBool::new(false);
+static NPC_BALLISTICS: AtomicBool = AtomicBool::new(false);
 static BALLISTICS_GRAVITY_MULT: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
 static BALLISTICS_DRAG: AtomicBool = AtomicBool::new(true);
 
@@ -62,6 +63,12 @@ pub fn realistic_ballistics() -> bool {
 }
 pub fn set_realistic_ballistics(on: bool) {
     REALISTIC_BALLISTICS.store(on, Ordering::Relaxed);
+}
+pub fn npc_ballistics() -> bool {
+    NPC_BALLISTICS.load(Ordering::Relaxed)
+}
+pub fn set_npc_ballistics(on: bool) {
+    NPC_BALLISTICS.store(on, Ordering::Relaxed);
 }
 
 pub fn ballistics_gravity_mult() -> f32 {

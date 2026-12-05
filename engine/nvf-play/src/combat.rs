@@ -5981,6 +5981,7 @@ fn actor_attacks(
         for mut p in ps {
             let mut drag = 0.0;
             if fnv_sim::realistic_gunplay::realistic_ballistics()
+                && fnv_sim::realistic_gunplay::npc_ballistics()
                 && p.motion == Motion::Missile
                 && p.explosion.is_none()
                 && !p.mine

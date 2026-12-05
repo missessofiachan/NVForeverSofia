@@ -1204,10 +1204,24 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             key: "sofia-realistic-ballistics",
             group: GROUP_WORLD,
             label: "Realistic ballistics",
-            note: "On: replaces hitscan ballistic rounds with physical projectiles (muzzle velocity, gravity drop, zeroing, optional Config/PBB/*.ini overrides).",
+            note: "On: replaces player hitscan ballistic rounds with physical projectiles (muzzle velocity, gravity drop, zeroing, optional Config/PBB/*.ini overrides).",
             switches: "",
             get: |_| fnv_sim::realistic_gunplay::realistic_ballistics(),
             set: |_, on| fnv_sim::realistic_gunplay::set_realistic_ballistics(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-npc-ballistics",
+            group: GROUP_WORLD,
+            label: "NPC realistic ballistics (disable AI hitscan)",
+            note: "Off (default): NPCs keep vanilla hitscan bullets. On: NPCs also shoot physical ballistic projectiles with travel time and drop (requires Realistic ballistics).",
+            switches: "",
+            get: |_| fnv_sim::realistic_gunplay::npc_ballistics(),
+            set: |_, on| fnv_sim::realistic_gunplay::set_npc_ballistics(on),
             slider: None,
         },
     );
