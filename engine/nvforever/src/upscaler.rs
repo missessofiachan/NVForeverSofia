@@ -511,7 +511,7 @@ impl UpscalerStartup {
 /// Whether DLSS could be loaded on this platform at all: Windows, with Vulkan among the
 /// renderer's backends.
 pub fn platform_supports_dlss() -> bool {
-    cfg!(windows) && vulkan_in_backends()
+    cfg!(any(windows, target_os = "linux")) && vulkan_in_backends()
 }
 
 /// The requested choice from the command line: `--upscaler off|fsr|dlss` with
@@ -545,7 +545,7 @@ pub fn command_line_choice(fsr: Option<crate::graphics::FsrMode>, upscaler: Opti
 /// without loading anything (not Windows, Vulkan left out of the renderer's backends, the
 /// files not in the DLSS folder now).
 pub fn dlss_state_now() -> DlssState {
-    state_now(crate::dlss::session_state(), cfg!(windows), vulkan_in_backends(), crate::dlss::loader_ran(), files_now)
+    state_now(crate::dlss::session_state(), cfg!(any(windows, target_os = "linux")), vulkan_in_backends(), crate::dlss::loader_ran(), files_now)
 }
 
 /// [`dlss_state_now`]'s rule over its inputs. `loader_ran`: the DLSS loader ran at start;
