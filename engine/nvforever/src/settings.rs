@@ -1068,11 +1068,10 @@ fn tick_sofia_bullet_time(
         }
     }
     if should_slow {
-        let speed = (fnv_sim::custom_tweaks::bullet_time_speed_pct() as f32 / 100.0).clamp(0.1, 0.75);
-        clock.set_relative_speed(speed);
+        fnv_sim::custom_tweaks::set_bullet_time_active_pct(fnv_sim::custom_tweaks::bullet_time_speed_pct());
         *active = true;
     } else if *active {
-        clock.set_relative_speed(1.0);
+        fnv_sim::custom_tweaks::set_bullet_time_active_pct(100);
         *active = false;
     }
 }

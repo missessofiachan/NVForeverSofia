@@ -778,6 +778,16 @@ pub fn set_raycast_crosshair_dot(on: bool) {
     SOFIA_RAYCAST_DOT.store(on, Ordering::Relaxed);
 }
 
+static SOFIA_BULLET_TIME_ACTIVE_PCT: AtomicU32 = AtomicU32::new(100);
+
+pub fn bullet_time_active_scale() -> f32 {
+    (SOFIA_BULLET_TIME_ACTIVE_PCT.load(Ordering::Relaxed).clamp(10, 100) as f32) / 100.0
+}
+
+pub fn set_bullet_time_active_pct(pct: u32) {
+    SOFIA_BULLET_TIME_ACTIVE_PCT.store(pct.clamp(10, 100), Ordering::Relaxed);
+}
+
 pub fn objective_markers() -> bool {
     SOFIA_OBJECTIVE_MARKERS.load(Ordering::Relaxed)
 }
