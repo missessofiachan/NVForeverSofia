@@ -248,8 +248,20 @@ impl Settings {
         let moving = s.moving || s.running;
 
         // Sound: none when the world around the target is louder than it ([`masked`]).
-        let sound_falloff = if s.line_of_sight { a } else { a * self.sound_los_mult };
-        let noise = self.noise(p, moving, s.running, s.action_sound);
+        let wall_att = if fnv_sim::sofia_stealth::stealth_hearing() && !s.line_of_sight {
+            0.4
+        } else if s.line_of_sight {
+            1.0
+        } else {
+            self.sound_los_mult
+        };
+        let sound_falloff = a * wall_att;
+        let move_audible = if fnv_sim::sofia_stealth::stealth_silent_crouch() && s.sneaking && !s.running {
+            false
+        } else {
+            moving
+        };
+        let noise = self.noise(p, move_audible, s.running, s.action_sound);
         let sound = if masked(noise, s.sound_cover) { 0.0 } else { sound_falloff * noise };
 
         // Visual.
@@ -258,7 +270,29 @@ impl Settings {
         let light = (self.light_mod + light_level) * self.light_mult;
         let motion = 1.0 + if moving { self.light_move_mult } else { 0.0 } + if s.running { self.light_run_mult } else { 0.0 };
         let stealth_boy = if p.target_invisible { self.stealthboy_mult } else { 1.0 };
-        let visual = if seen { a * light * motion * stealth_boy } else { 0.0 };
+        let mut visual = if seen { a * light * motion * stealth_boy } else { 0.0 };
+        if seen && fnv_sim::sofia_stealth::stealth_vision() {
+            let norm_light = fnv_sim::sofia_stealth::normalize_light((light_level as f32) / 100.0, 0.04, 0.20);
+            let max_r = self.max_distance(s.exterior) as f32;
+            let eff_r = fnv_sim::sofia_stealth::sight_range(
+                norm_light,
+                max_r * 0.18,
+                max_r,
+                s.sneaking,
+                1.0,
+                if s.running { 260.0 } else if moving { 120.0 } else { 0.0 },
+                1.0,
+            );
+            let det_scale = (0.6 / fnv_sim::sofia_stealth::stealth_detection_time()) as f64;
+            if (s.distance as f32) > eff_r {
+                visual *= 0.25 * det_scale;
+            } else {
+                visual *= (0.35 + 0.65 * norm_light as f64) * det_scale;
+            }
+        }
+        if seen && fnv_sim::sofia_stealth::stealth_actions() && s.action_sound > 0.0 {
+            visual *= fnv_sim::sofia_stealth::action_multiplier(false, false, true, 1.75) as f64;
+        }
 
         // Skills.
         let perception_skill =

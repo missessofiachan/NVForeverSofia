@@ -1349,6 +1349,153 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             ask_keep: false,
         },
     );
+
+    // ---- Sofia Stealth (inspired by Advanced Stealth) ----
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-vision",
+            group: GROUP_WORLD,
+            label: "Peripheral vision & darkness stealth",
+            note: "On: NPCs use a non-linear peripheral vision cone, darkness/crouch sight scaling, and gradual suspicion build/decay.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_vision(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_vision(on),
+            slider: None,
+        },
+    );
+
+    const STEALTH_FOV_CHOICES: &[(&str, u32)] = &[("75°", 75), ("92°", 92), ("110°", 110), ("130°", 130)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-fov",
+            group: GROUP_WORLD,
+            label: "NPC vision cone FOV",
+            note: "Horizontal NPC vision cone width in degrees (default 92°).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| STEALTH_FOV_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{}°", fnv_sim::sofia_stealth::stealth_fov() as u32),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('°').parse::<u32>().unwrap_or(92);
+                fnv_sim::sofia_stealth::set_stealth_fov(val);
+                true
+            },
+            save: |_| format!("{}", fnv_sim::sofia_stealth::stealth_fov() as u32),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('°').parse::<u32>().unwrap_or(92);
+                fnv_sim::sofia_stealth::set_stealth_fov(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    const STEALTH_DET_CHOICES: &[(&str, f32)] = &[("0.4s", 0.4), ("0.6s", 0.6), ("1.0s", 1.0), ("1.5s", 1.5), ("2.5s", 2.5)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-detection-time",
+            group: GROUP_WORLD,
+            label: "Base detection time",
+            note: "Base seconds for an NPC to reach full detection in clear sight (default 0.6s).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| STEALTH_DET_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{:.1}s", fnv_sim::sofia_stealth::stealth_detection_time()),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('s').parse::<f32>().unwrap_or(0.6);
+                fnv_sim::sofia_stealth::set_stealth_detection_time(val);
+                true
+            },
+            save: |_| format!("{:.1}s", fnv_sim::sofia_stealth::stealth_detection_time()),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('s').parse::<f32>().unwrap_or(0.6);
+                fnv_sim::sofia_stealth::set_stealth_detection_time(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-actions",
+            group: GROUP_WORLD,
+            label: "Action suspicion multipliers",
+            note: "On: drawn weapons (1.75x), dragging bodies (2.5x), and recent shots (3.0x) speed up NPC detection.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_actions(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_actions(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-hearing",
+            group: GROUP_WORLD,
+            label: "Wall-attenuated hearing & sound error",
+            note: "On: walls muffle sound (0.4x), faint sounds trigger a glance instead of full alert, and distant sounds have location error.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_hearing(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_hearing(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-silent-crouch",
+            group: GROUP_WORLD,
+            label: "Silent crouch footsteps",
+            note: "On: crouching silences movement footsteps; only fast movement/sprinting is audible.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_silent_crouch(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_silent_crouch(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-smart-search",
+            group: GROUP_WORLD,
+            label: "Smart search & single-responder noise",
+            note: "On: NPCs predict lost-target movement along velocity, search outward in sectors, and send only 1 guard for low-priority noises.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_smart_search(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_smart_search(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-body-discovery",
+            group: GROUP_WORLD,
+            label: "Corpse discovery alerts",
+            note: "On: guards spotting a dead comrade enter heightened search/alert mode.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_body_discovery(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_body_discovery(on),
+            slider: None,
+        },
+    );
 }
 
 /// Runtime system for `bullet-time`: hold the rebindable `Control::BulletTime` control (bindable

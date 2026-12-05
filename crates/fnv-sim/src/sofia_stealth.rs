@@ -1,0 +1,224 @@
+//! Native **Sofia Stealth** module for NVForever, inspired by *Advanced Stealth*.
+//!
+//! All state is clean-room in Rust, live-tweakable via
+//! `Pause Menu → Settings → Gameplay → Sofia Stealth`, and persisted in `NVForever.ini`.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+// ---------------------------------------------------------------------------
+// Settings (atomics, live-tweakable from Pause Menu & persisted in NVForever.ini)
+// ---------------------------------------------------------------------------
+
+static STEALTH_VISION: AtomicBool = AtomicBool::new(false);
+static STEALTH_FOV: AtomicU32 = AtomicU32::new(92);
+static STEALTH_DETECTION_TIME: AtomicU32 = AtomicU32::new(0.6_f32.to_bits());
+static STEALTH_ACTIONS: AtomicBool = AtomicBool::new(false);
+static STEALTH_HEARING: AtomicBool = AtomicBool::new(false);
+static STEALTH_SILENT_CROUCH: AtomicBool = AtomicBool::new(false);
+static STEALTH_SMART_SEARCH: AtomicBool = AtomicBool::new(false);
+static STEALTH_BODY_DISCOVERY: AtomicBool = AtomicBool::new(false);
+
+pub fn stealth_vision() -> bool {
+    STEALTH_VISION.load(Ordering::Relaxed)
+}
+pub fn set_stealth_vision(on: bool) {
+    STEALTH_VISION.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_fov() -> f32 {
+    STEALTH_FOV.load(Ordering::Relaxed).clamp(45, 160) as f32
+}
+pub fn set_stealth_fov(deg: u32) {
+    STEALTH_FOV.store(deg.clamp(45, 160), Ordering::Relaxed);
+}
+
+pub fn stealth_detection_time() -> f32 {
+    f32::from_bits(STEALTH_DETECTION_TIME.load(Ordering::Relaxed)).clamp(0.2, 6.0)
+}
+pub fn set_stealth_detection_time(secs: f32) {
+    STEALTH_DETECTION_TIME.store(secs.clamp(0.2, 6.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn stealth_actions() -> bool {
+    STEALTH_ACTIONS.load(Ordering::Relaxed)
+}
+pub fn set_stealth_actions(on: bool) {
+    STEALTH_ACTIONS.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_hearing() -> bool {
+    STEALTH_HEARING.load(Ordering::Relaxed)
+}
+pub fn set_stealth_hearing(on: bool) {
+    STEALTH_HEARING.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_silent_crouch() -> bool {
+    STEALTH_SILENT_CROUCH.load(Ordering::Relaxed)
+}
+pub fn set_stealth_silent_crouch(on: bool) {
+    STEALTH_SILENT_CROUCH.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_smart_search() -> bool {
+    STEALTH_SMART_SEARCH.load(Ordering::Relaxed)
+}
+pub fn set_stealth_smart_search(on: bool) {
+    STEALTH_SMART_SEARCH.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_body_discovery() -> bool {
+    STEALTH_BODY_DISCOVERY.load(Ordering::Relaxed)
+}
+pub fn set_stealth_body_discovery(on: bool) {
+    STEALTH_BODY_DISCOVERY.store(on, Ordering::Relaxed);
+}
+
+// ---------------------------------------------------------------------------
+// Perception Math (ported cleanly from Advanced Stealth sh_perception.lua)
+// ---------------------------------------------------------------------------
+
+/// Normalize raw light level into `0.0..=1.0` with perceptual gamma curve (`^ 1.35`).
+pub fn normalize_light(raw: f32, dark: f32, bright: f32) -> f32 {
+    let denom = (bright - dark).max(0.01);
+    ((raw - dark) / denom).clamp(0.0, 1.0).powf(1.35)
+}
+
+/// Non-linear peripheral vision cone weight (`0.0` outside cone, `1.0` in central fovea).
+/// Inner 35% of half-FOV is full sensitivity; outer 65% falls off quadratically.
+pub fn angular_weight(yaw_deg: f32, pitch_deg: f32, fov_deg: f32, vertical_deg: f32) -> f32 {
+    let half = fov_deg * 0.5;
+    let half_v = vertical_deg * 0.5;
+    if yaw_deg.abs() >= half || pitch_deg.abs() >= half_v || half <= 0.0 || half_v <= 0.0 {
+        return 0.0;
+    }
+    let horizontal = 1.0 - ((yaw_deg.abs() - half * 0.35) / (half * 0.65)).clamp(0.0, 1.0);
+    let height = 1.0 - (pitch_deg.abs() / half_v).powi(2);
+    horizontal * horizontal * height
+}
+
+/// Effective sight range scaled by light level, crouched posture in darkness, and target speed.
+pub fn sight_range(
+    light: f32,
+    dark_range: f32,
+    bright_range: f32,
+    crouched: bool,
+    stance: f32,
+    speed: f32,
+    speed_factor: f32,
+) -> f32 {
+    let l = light.clamp(0.0, 1.0);
+    let darkness = 1.0 - l;
+    let posture = if crouched {
+        (1.0 - 0.35 * stance * darkness.powf(1.5)).clamp(0.25, 1.0)
+    } else {
+        1.0
+    };
+    let motion = 1.0 + (speed / 220.0).clamp(0.0, 1.5) * speed_factor * 0.45;
+    (dark_range + (bright_range.max(dark_range) - dark_range) * l) * posture * motion
+}
+
+/// Gradual suspicion build rate per second.
+pub fn detection_rate(
+    distance: f32,
+    range: f32,
+    angle_weight: f32,
+    coverage: f32,
+    seconds: f32,
+    light: f32,
+) -> f32 {
+    if range <= 0.0 || distance >= range || angle_weight <= 0.0 || coverage <= 0.0 {
+        return 0.0;
+    }
+    let proximity = 0.25 + 1.15 * (1.0 - distance / range);
+    let illumination = 0.35 + 0.65 * light.clamp(0.0, 1.0);
+    angle_weight * coverage * proximity * illumination / seconds.max(0.2)
+}
+
+/// Accumulate or decay suspicion in `0.0..=1.0`.
+pub fn accumulate_suspicion(suspicion: f32, rate: f32, dt: f32, decay: f32) -> f32 {
+    let delta = if rate > 0.0 { rate } else { -decay };
+    (suspicion + delta * dt).clamp(0.0, 1.0)
+}
+
+/// Action suspicion multiplier (drawn weapon, dragging body, recently fired).
+pub fn action_multiplier(weapon_drawn: bool, dragging_body: bool, recently_shot: bool, weapon_factor: f32) -> f32 {
+    let mut factor = 1.0;
+    if weapon_drawn {
+        factor *= weapon_factor.max(1.0);
+    }
+    if dragging_body {
+        factor *= 2.5;
+    }
+    if recently_shot {
+        factor *= 3.0;
+    }
+    factor
+}
+
+/// Hearing range attenuation through walls (`transmission` default `0.4`).
+pub fn can_hear(distance: f32, range: f32, blocked: bool, transmission: f32) -> bool {
+    distance < range * if blocked { transmission.clamp(0.05, 1.0) } else { 1.0 }
+}
+
+/// Location error (in game units) for faint/distant sounds.
+pub fn location_error(margin_db: f32, distance: f32) -> f32 {
+    const MARGIN_PRECISE: f32 = 10.0;
+    if margin_db >= MARGIN_PRECISE {
+        return 0.0;
+    }
+    ((MARGIN_PRECISE - margin_db) / MARGIN_PRECISE).clamp(0.0, 1.0) * (60.0 + distance * 0.25).min(260.0)
+}
+
+/// Predict where a lost target was heading along their last velocity vector.
+pub fn predict_lost_position(pos: [f32; 3], vel: [f32; 3], seconds: f32, cap: f32) -> [f32; 3] {
+    let speed = vel[0].hypot(vel[1]);
+    if speed < 40.0 {
+        return pos;
+    }
+    let travel = (speed * seconds).min(cap);
+    let scale = travel / speed;
+    [pos[0] + vel[0] * scale, pos[1] + vel[1] * scale, pos[2]]
+}
+
+/// Expanding sector search radius (`150` → `800` game units).
+pub fn search_radius(progress: f32) -> f32 {
+    150.0 + progress.clamp(0.0, 1.0) * 650.0
+}
+
+/// Low-priority noises send at most 1 responder; high-priority (`>= 3`) alerts the group.
+pub fn responders_for_priority(count: usize, priority: u8) -> usize {
+    if priority >= 3 { count } else { count.min(1) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn angular_weight_full_in_fovea_and_zero_outside() {
+        assert!((angular_weight(0.0, 0.0, 92.0, 90.0) - 1.0).abs() < 1e-4);
+        assert!((angular_weight(10.0, 0.0, 92.0, 90.0) - 1.0).abs() < 1e-4);
+        let edge = angular_weight(40.0, 0.0, 92.0, 90.0);
+        assert!(edge > 0.0 && edge < 0.2);
+        assert_eq!(angular_weight(50.0, 0.0, 92.0, 90.0), 0.0);
+    }
+
+    #[test]
+    fn sight_range_shrinks_in_dark_crouch_and_grows_with_speed() {
+        let dark_crouch = sight_range(0.0, 300.0, 2000.0, true, 1.0, 0.0, 1.0);
+        let bright_run = sight_range(1.0, 300.0, 2000.0, false, 1.0, 220.0, 1.0);
+        assert!(dark_crouch < 300.0);
+        assert!(bright_run > 2000.0);
+    }
+
+    #[test]
+    fn action_multiplier_and_predict_lost() {
+        assert!((action_multiplier(true, false, false, 1.75) - 1.75).abs() < 1e-4);
+        assert!((action_multiplier(true, true, true, 1.75) - 1.75 * 2.5 * 3.0).abs() < 1e-3);
+        let p = predict_lost_position([0.0, 0.0, 10.0], [200.0, 0.0, 0.0], 1.2, 300.0);
+        assert!((p[0] - 240.0).abs() < 1e-3);
+        assert_eq!(responders_for_priority(5, 1), 1);
+        assert_eq!(responders_for_priority(5, 3), 5);
+    }
+}
