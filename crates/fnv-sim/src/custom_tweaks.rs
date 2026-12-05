@@ -37,6 +37,15 @@ static SOFIA_FLUSH_GRENADES: AtomicBool = AtomicBool::new(true);
 static SOFIA_COVER_PREFIRE: AtomicBool = AtomicBool::new(true);
 static SOFIA_SMART_RETREAT: AtomicBool = AtomicBool::new(true);
 static SOFIA_DOOR_HOLD: AtomicBool = AtomicBool::new(true);
+static SOFIA_GROUP_LOOT: AtomicBool = AtomicBool::new(false);
+static SOFIA_GROUP_LOOT_RANGE: AtomicU32 = AtomicU32::new(500);
+static SOFIA_BULLET_TIME: AtomicBool = AtomicBool::new(false);
+static SOFIA_BULLET_TIME_SPEED: AtomicU32 = AtomicU32::new(25); // percent (10..=50)
+static SOFIA_BULLET_TIME_DRAIN: AtomicU32 = AtomicU32::new(20); // AP per real second (0 = Free)
+static SOFIA_RAYCAST_DOT: AtomicBool = AtomicBool::new(false);
+static SOFIA_OBJECTIVE_MARKERS: AtomicBool = AtomicBool::new(false);
+static SOFIA_AI_SKILL_DIFFICULTY: AtomicU32 = AtomicU32::new(2); // 0=Very Easy..4=Very Hard (2=Normal)
+static SOFIA_TACTICAL_APPROACH: AtomicBool = AtomicBool::new(false);
 static SOFIA_PLAYER_LIGHT: AtomicU32 = AtomicU32::new(0x42c8_0000); // 100.0f32
 static SOFIA_PIP_LIGHT_ON: AtomicBool = AtomicBool::new(false);
 static MULTIPLIED_CELLS: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
@@ -709,4 +718,88 @@ pub fn sofia_clear_door_hold(actor_id: u32) {
             g.remove(&actor_id);
         }
     }
+}
+
+pub fn group_loot() -> bool {
+    SOFIA_GROUP_LOOT.load(Ordering::Relaxed)
+}
+
+pub fn set_group_loot(on: bool) {
+    SOFIA_GROUP_LOOT.store(on, Ordering::Relaxed);
+}
+
+pub fn group_loot_range() -> f32 {
+    SOFIA_GROUP_LOOT_RANGE.load(Ordering::Relaxed).clamp(100, 2000) as f32
+}
+
+pub fn set_group_loot_range(range: u32) {
+    SOFIA_GROUP_LOOT_RANGE.store(range.clamp(100, 2000), Ordering::Relaxed);
+}
+
+pub fn bullet_time() -> bool {
+    SOFIA_BULLET_TIME.load(Ordering::Relaxed)
+}
+
+pub fn set_bullet_time(on: bool) {
+    SOFIA_BULLET_TIME.store(on, Ordering::Relaxed);
+}
+
+pub fn bullet_time_speed_pct() -> u32 {
+    SOFIA_BULLET_TIME_SPEED.load(Ordering::Relaxed).clamp(10, 75)
+}
+
+pub fn set_bullet_time_speed_pct(pct: u32) {
+    SOFIA_BULLET_TIME_SPEED.store(pct.clamp(10, 75), Ordering::Relaxed);
+}
+
+pub fn bullet_time_drain() -> u32 {
+    SOFIA_BULLET_TIME_DRAIN.load(Ordering::Relaxed).min(100)
+}
+
+pub fn set_bullet_time_drain(ap_per_sec: u32) {
+    SOFIA_BULLET_TIME_DRAIN.store(ap_per_sec.min(100), Ordering::Relaxed);
+}
+
+pub fn raycast_crosshair_dot() -> bool {
+    SOFIA_RAYCAST_DOT.load(Ordering::Relaxed)
+}
+
+pub fn set_raycast_crosshair_dot(on: bool) {
+    SOFIA_RAYCAST_DOT.store(on, Ordering::Relaxed);
+}
+
+pub fn objective_markers() -> bool {
+    SOFIA_OBJECTIVE_MARKERS.load(Ordering::Relaxed)
+}
+
+pub fn set_objective_markers(on: bool) {
+    SOFIA_OBJECTIVE_MARKERS.store(on, Ordering::Relaxed);
+}
+
+/// 0 = Very Easy, 1 = Easy, 2 = Normal, 3 = Hard, 4 = Very Hard.
+pub fn ai_skill_difficulty() -> u32 {
+    SOFIA_AI_SKILL_DIFFICULTY.load(Ordering::Relaxed).min(4)
+}
+
+pub fn set_ai_skill_difficulty(level: u32) {
+    SOFIA_AI_SKILL_DIFFICULTY.store(level.min(4), Ordering::Relaxed);
+}
+
+/// NPC weapon-skill multiplier from `ai-skill-difficulty` (Very Easy 0.5x .. Very Hard 1.5x).
+pub fn ai_skill_mult() -> f32 {
+    match ai_skill_difficulty() {
+        0 => 0.5,
+        1 => 0.75,
+        2 => 1.0,
+        3 => 1.25,
+        _ => 1.5,
+    }
+}
+
+pub fn tactical_ai_approach() -> bool {
+    SOFIA_TACTICAL_APPROACH.load(Ordering::Relaxed)
+}
+
+pub fn set_tactical_ai_approach(on: bool) {
+    SOFIA_TACTICAL_APPROACH.store(on, Ordering::Relaxed);
 }

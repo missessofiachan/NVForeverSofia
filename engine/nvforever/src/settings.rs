@@ -742,6 +742,227 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             slider: None,
         },
     );
+
+    const AI_SKILL_CHOICES: &[(&str, u32)] = &[
+        ("Very Easy", 0),
+        ("Easy", 1),
+        ("Normal", 2),
+        ("Hard", 3),
+        ("Very Hard", 4),
+    ];
+    add_choice_list(
+        app,
+        Setting {
+            key: "ai-skill-difficulty",
+            group: GROUP_WORLD,
+            label: "AI skill difficulty",
+            note: "Very Easy-Very Hard scales NPC weapon skill for shot spread and melee attack chances, without changing damage.",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| AI_SKILL_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::ai_skill_difficulty();
+                AI_SKILL_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| (*n).to_string()).unwrap_or_else(|| "Normal".to_string())
+            },
+            pick: |_, name| {
+                let val = AI_SKILL_CHOICES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, v)| *v).unwrap_or(2);
+                fnv_sim::custom_tweaks::set_ai_skill_difficulty(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::ai_skill_difficulty();
+                AI_SKILL_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| (*n).to_string()).unwrap_or_else(|| "Normal".to_string())
+            },
+            load: |_, name| {
+                let val = AI_SKILL_CHOICES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, v)| *v).unwrap_or(2);
+                fnv_sim::custom_tweaks::set_ai_skill_difficulty(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "tactical-ai-approach",
+            group: GROUP_WORLD,
+            label: "Tactical enemy approach",
+            note: "On: ranged fighters use spread-out flank approaches, including beyond weapon range.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::tactical_ai_approach(),
+            set: |_, on| fnv_sim::custom_tweaks::set_tactical_ai_approach(on),
+            slider: None,
+        },
+    );
+
+    // Sofia Gameplay
+    add_setting(
+        app,
+        Setting {
+            key: "group-loot",
+            group: GROUP_WORLD,
+            label: "Group loot",
+            note: "On: T opens one loot menu for corpses within Group loot range.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::group_loot(),
+            set: |_, on| fnv_sim::custom_tweaks::set_group_loot(on),
+            slider: None,
+        },
+    );
+
+    const LOOT_RANGE_CHOICES: &[(&str, u32)] = &[("250", 250), ("500", 500), ("750", 750), ("1000", 1000)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "group-loot-range",
+            group: GROUP_WORLD,
+            label: "Group loot range",
+            note: "Radius in game units for Group loot corpse collection (default 500).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| LOOT_RANGE_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{}", fnv_sim::custom_tweaks::group_loot_range() as u32),
+            pick: |_, name| {
+                let val = name.trim().parse::<u32>().unwrap_or(500);
+                fnv_sim::custom_tweaks::set_group_loot_range(val);
+                true
+            },
+            save: |_| format!("{}", fnv_sim::custom_tweaks::group_loot_range() as u32),
+            load: |_, name| {
+                let val = name.trim().parse::<u32>().unwrap_or(500);
+                fnv_sim::custom_tweaks::set_group_loot_range(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "bullet-time",
+            group: GROUP_WORLD,
+            label: "Bullet time",
+            note: "On: hold the rebindable control to slow world speed, spending AP per real second.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::bullet_time(),
+            set: |_, on| fnv_sim::custom_tweaks::set_bullet_time(on),
+            slider: None,
+        },
+    );
+
+    const BT_SPEED_CHOICES: &[(&str, u32)] = &[("10%", 10), ("25%", 25), ("40%", 40), ("50%", 50)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "bullet-time-speed",
+            group: GROUP_WORLD,
+            label: "Bullet time speed",
+            note: "World time scale while Bullet time is active (default 25%).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| BT_SPEED_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{}%", fnv_sim::custom_tweaks::bullet_time_speed_pct()),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('%').parse::<u32>().unwrap_or(25);
+                fnv_sim::custom_tweaks::set_bullet_time_speed_pct(val);
+                true
+            },
+            save: |_| format!("{}%", fnv_sim::custom_tweaks::bullet_time_speed_pct()),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('%').parse::<u32>().unwrap_or(25);
+                fnv_sim::custom_tweaks::set_bullet_time_speed_pct(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    const BT_DRAIN_CHOICES: &[(&str, u32)] = &[("Free", 0), ("10 AP/s", 10), ("20 AP/s", 20), ("30 AP/s", 30), ("40 AP/s", 40)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "bullet-time-drain",
+            group: GROUP_WORLD,
+            label: "Bullet time AP drain",
+            note: "Action Points spent per real second while Bullet time is held (default 20 AP/s).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| BT_DRAIN_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::bullet_time_drain();
+                if cur == 0 { "Free".to_string() } else { format!("{cur} AP/s") }
+            },
+            pick: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Free") {
+                    0
+                } else {
+                    name.trim().trim_end_matches(" AP/s").parse::<u32>().unwrap_or(20)
+                };
+                fnv_sim::custom_tweaks::set_bullet_time_drain(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::bullet_time_drain();
+                if cur == 0 { "Free".to_string() } else { format!("{cur} AP/s") }
+            },
+            load: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Free") {
+                    0
+                } else {
+                    name.trim().trim_end_matches(" AP/s").parse::<u32>().unwrap_or(20)
+                };
+                fnv_sim::custom_tweaks::set_bullet_time_drain(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "raycast-crosshair-dot",
+            group: GROUP_WORLD,
+            label: "Raycast crosshair dot",
+            note: "On: shows a small dot while the centre ray hits a target.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::raycast_crosshair_dot(),
+            set: |_, on| fnv_sim::custom_tweaks::set_raycast_crosshair_dot(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "objective-markers",
+            group: GROUP_WORLD,
+            label: "Objective markers",
+            note: "On: shows markers over visible active-quest targets in the current place.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::objective_markers(),
+            set: |_, on| fnv_sim::custom_tweaks::set_objective_markers(on),
+            slider: None,
+        },
+    );
 }
 
 /// List the renderer's switches: those whose module is part of this run.

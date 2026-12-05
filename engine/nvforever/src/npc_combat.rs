@@ -3312,7 +3312,8 @@ pub(crate) fn fight(
                                         None => info!("npc combat: {me} shots are drawn from its eyes (its weapon has no muzzle node)"),
                                     }
                                 }
-                                let skill = ws.skill.as_deref().and_then(fnv_game::functions::av_by_name).map_or(50.0, |code| fnv_game::functions::actor_value_capped(g, me, code)) as f32;
+                                let base_skill = ws.skill.as_deref().and_then(fnv_game::functions::av_by_name).map_or(50.0, |code| fnv_game::functions::actor_value_capped(g, me, code)) as f32;
+                                let skill = (base_skill * fnv_sim::custom_tweaks::ai_skill_mult()).clamp(1.0, 100.0);
                                 let strength = fnv_game::functions::actor_value_capped(g, me, fnv_game::actor_values::STRENGTH) as f32;
                                 if fighter.sights {
                                     f.stats.sights_shots += 1;

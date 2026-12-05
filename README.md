@@ -157,6 +157,12 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Enemy HP multiplier** (`enemy-hp-mult`): `0.5x`–`5x` scaling on non-player actor max health.
 - **Enemy damage multiplier** (`enemy-damage-mult`): `0.5x`–`5x` scaling on damage dealt to the player (stacks with any difficulty preset).
 - **Headshot damage multiplier** (`headshot-damage-mult`): `0.5x`–`5x` scaling on headshot damage dealt to non-player actors.
+- **Group loot** (`group-loot`): T opens one loot menu for corpses within 500 game units; off by default.
+- **Bullet time** (`bullet-time`): hold the rebindable control to run the world at 25% speed, spending 20 AP per real second; off by default.
+- **Raycast crosshair dot** (`raycast-crosshair-dot`): optional small dot while the centre ray hits a target; off by default.
+- **Objective markers** (`objective-markers`): optional markers over visible active-quest targets in the current place; off by default.
+- **AI skill difficulty** (`ai-skill-difficulty`): Very Easy–Very Hard scales NPC weapon skill for shot spread and melee attack chances, without changing damage.
+- **Tactical enemy approach** (`tactical-ai-approach`): ranged fighters use spread-out flank approaches, including beyond weapon range; off by default.
 
 ### Gameplay → Sofia AI Suite
 - **Distance LOD** (`sofia-ai-lod`): `Off`, `Balanced`, `Aggressive` — throttles expensive cover/bound/wall-step searches for distant fighters while keeping animations and shooting smooth.
