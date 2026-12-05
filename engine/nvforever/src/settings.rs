@@ -1246,8 +1246,8 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         Setting {
             key: "sofia-input-buffer",
             group: GROUP_WORLD,
-            label: "Input buffering (Jump)",
-            note: "Buffers Jump presses for 80ms or 120ms before landing so early presses execute on the first valid frame instead of being eaten.",
+            label: "Input buffering",
+            note: "Buffers Jump, Reload, Fire, and Hotkeys (1-8) for 80ms or 120ms before an animation/cooldown ends so inputs execute on the first valid frame.",
             switches: "",
             get: |_| false,
             set: |_, _| {},

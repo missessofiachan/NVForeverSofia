@@ -207,7 +207,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 
 ### Gameplay → Sofia Controls
 - **Sub-tick mouse aim** (`sofia-subtick-aim`): Compensates for half-frame mouse flick quantization when firing so fast flick shots land where you clicked.
-- **Input buffering (Jump)** (`sofia-input-buffer`): `Off`, `80 ms`, `120 ms` — buffers early Jump presses before landing so they fire on the first valid frame.
+- **Input buffering** (`sofia-input-buffer`): `Off`, `80 ms`, `120 ms` — buffers Jump, Reload, Fire, and Hotkeys (1–8) before animations/cooldowns end so inputs fire on the first valid frame.
 - **Swapchain max latency** (`sofia-swapchain-latency`): `Auto`, `1 Frame`, `2 Frames`, `3 Frames` — caps in-flight GPU frames (`desired_maximum_frame_latency`, applies on next launch).
 - **Night Vision toggle (N)** (`sofia-nvg-toggle`): Press `Night Vision` (default `N`, rebindable in Controls) to toggle helmet/NVG night vision anytime, standing or crouching, day or night (supports vanilla, Riot Gear, TTW, and mods).
 

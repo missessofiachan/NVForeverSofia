@@ -728,7 +728,13 @@ pub fn read_controls(
     // Ready Item: draw at once; with the weapon out, tap to reload, hold to holster.
     // Not while Quick Loot has the key (its full menu, `crate::quick_loot`), nor for a
     // press that lit a cold campfire (`crate::campfire`).
-    if input.just_pressed(Control::ReadyItem) && !campfire.is_some_and(|c| c.took) && !crate::quick_loot::holds_input() {
+    if input.just_pressed(Control::ReadyItem) && !campfire.as_ref().is_some_and(|c| c.took) && !crate::quick_loot::holds_input() {
+        fnv_sim::custom_tweaks::sofia_note_input(1);
+    }
+    if (input.just_pressed(Control::ReadyItem) || fnv_sim::custom_tweaks::sofia_input_buffered(1))
+        && !campfire.is_some_and(|c| c.took)
+        && !crate::quick_loot::holds_input()
+    {
         if c.weapon_out {
             c.ready_held = Some(0.0);
         } else if tweaks.as_ref().is_some_and(|t| t.ready_does_not_draw) {
@@ -793,10 +799,16 @@ pub fn read_controls(
     if c.wheel || swapping {
         c.trigger = false;
     } else if input.just_pressed(Control::Use) && !c.weapon_out {
+        fnv_sim::custom_tweaks::sofia_note_input(2);
         c.weapon_out = true;
         c.trigger = false;
     } else {
-        c.trigger = c.weapon_out && input.pressed(Control::Use) && (c.trigger || input.just_pressed(Control::Use));
+        if input.just_pressed(Control::Use) {
+            fnv_sim::custom_tweaks::sofia_note_input(2);
+        }
+        c.trigger = c.weapon_out
+            && (input.pressed(Control::Use) || fnv_sim::custom_tweaks::sofia_input_buffered(2))
+            && (c.trigger || input.just_pressed(Control::Use) || fnv_sim::custom_tweaks::sofia_input_buffered(2));
     }
     for ctl in NOT_BUILT {
         if input.just_pressed(ctl) {

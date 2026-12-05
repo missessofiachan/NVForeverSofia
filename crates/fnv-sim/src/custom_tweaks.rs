@@ -738,29 +738,31 @@ pub fn set_sofia_input_buffer_ms(ms: u32) {
     SOFIA_INPUT_BUFFER_MS.store(ms.min(200), Ordering::Relaxed);
 }
 
-static SOFIA_JUMP_BUFFER: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
+static SOFIA_INPUT_BUFFER: OnceLock<Mutex<[Option<std::time::Instant>; 11]>> = OnceLock::new();
 
-pub fn sofia_note_jump_press() {
-    if sofia_input_buffer_ms() == 0 {
+/// Record an input press for buffering (0=Jump, 1=Reload, 2=Fire, 3..=10=Hotkey 1..8).
+pub fn sofia_note_input(slot: usize) {
+    if sofia_input_buffer_ms() == 0 || slot >= 11 {
         return;
     }
-    if let Ok(mut g) = SOFIA_JUMP_BUFFER.get_or_init(|| Mutex::new(None)).lock() {
-        *g = Some(std::time::Instant::now());
+    if let Ok(mut g) = SOFIA_INPUT_BUFFER.get_or_init(|| Mutex::new([None; 11])).lock() {
+        g[slot] = Some(std::time::Instant::now());
     }
 }
 
-pub fn sofia_jump_buffered() -> bool {
+/// True while `slot` was pressed within the configured `sofia-input-buffer` window.
+pub fn sofia_input_buffered(slot: usize) -> bool {
     let ms = sofia_input_buffer_ms();
-    if ms == 0 {
+    if ms == 0 || slot >= 11 {
         return false;
     }
-    let Some(m) = SOFIA_JUMP_BUFFER.get() else { return false };
+    let Some(m) = SOFIA_INPUT_BUFFER.get() else { return false };
     let Ok(mut g) = m.lock() else { return false };
-    if let Some(at) = *g {
+    if let Some(at) = g[slot] {
         if at.elapsed().as_millis() <= ms as u128 {
             return true;
         }
-        *g = None;
+        g[slot] = None;
     }
     false
 }
