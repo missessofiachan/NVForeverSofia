@@ -167,12 +167,14 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Headshot damage multiplier** (`headshot-damage-mult`): `0.5x`–`5x` scaling on headshot damage dealt to non-player actors.
 
 ### Gameplay → Realistic Gunplay
+- **Sub-tick mouse aim** (`sofia-subtick-aim`): Compensates for half-frame mouse flick quantization when firing so fast flick shots land where you clicked instead of overshooting.
 - **Realistic ballistics** (`sofia-realistic-ballistics`, `ballistics-gravity-mult`, `ballistics-drag`): Replaces hitscan ballistic rounds with physical projectiles featuring caliber muzzle velocities, gravity drop (`0.5x`–`2.0x`), sight zeroing, quadratic aerodynamic drag, and optional `Config/PBB/*.ini` overrides.
 - **Realistic spread & recoil bloom** (`sofia-realistic-spread`, `spread-bloom-cap`, `spread-settle-time`): Tight ADS first-shot precision with sustained-fire bloom, movement/crouch, Strength requirement, crippled arm, and weapon condition modifiers.
 - **Armor & body over-penetration** (`sofia-overpenetration`, `overpen-max-targets`): Kinetic/DT/body-resistance pass-through with damage & velocity decay, exit deflection, Hollow Point non-penetration, and double-hit prevention.
 
 ### Gameplay → Sofia Stealth
-- **Stealth difficulty** (`sofia-stealth-difficulty`): Scales how far NPCs can see and hear you and how fast they spot you — `Vanilla` (default, `1.0x`), `Forgiving` (`0.75x` sight/hearing, `0.7x` spot speed), `Tactical` (`1.25x` / `1.35x`), or `Hardcore` (`1.5x` / `1.75x`).
+- **Stealth difficulty** (`sofia-stealth-difficulty`, `sofia-stealth-sight-mult`, `sofia-stealth-hear-mult`, `sofia-stealth-spot-mult`): Preset (`Vanilla` default, `Forgiving`, `Tactical`, `Hardcore`, or `Custom`) plus individual multipliers for NPC sight distance, hearing distance, and spot speed.
+- **Bush & foliage concealment** (`sofia-stealth-bush-conceal`): Crouching inside bushes or foliage (with Pip-Boy light off) reduces your effective light level by `70%`, lowering the `LIGHT` meter and making you harder to spot.
 - **Detection indicators above heads** (`sofia-stealth-indicators`, `sofia-stealth-indicator-range`): Overhead filling suspicion bars and `?` / `!` icons above visible NPCs, with configurable range (`Perception` or fixed distance).
 - **Directional detection ring** (`sofia-stealth-dir-ring`): Ubisoft-style directional detection ring around the crosshair pointing toward NPCs spotting you (shifting white → amber → red).
 - **Impact / distraction lures** (`sofia-stealth-lures`): Shooting walls or surfaces draws the nearest unaware guard toward the impact point (radius scaled by weapon/projectile energy) instead of your position.
