@@ -149,11 +149,32 @@ pub fn world_map(lo: &LoadOrder, schema: &Schema, world: u32) -> Option<WorldMap
         root = parent;
         f = fields(lo, schema, root).filter(|f| &f.sig == b"WRLD")?;
     }
-    let texture = text(&f, b"ICON")?;
-    let m = &f.raw(b"MNAM")?.data;
-    if m.len() < 16 {
-        return None;
+    let mut texture = text(&f, b"ICON");
+    let mut mnam = f.raw(b"MNAM").filter(|s| s.data.len() >= 16).map(|s| s.data.clone());
+    if texture.is_none() || mnam.is_none() {
+        if let Some(entries) = lo.index.get(&root) {
+            for d in entries.iter().rev().skip(1) {
+                let pi = d.plugin as usize;
+                let rec = lo.records[pi][d.ordinal as usize];
+                if let Ok(ov) = Fields::new(rec, pi, schema) {
+                    if &ov.sig != b"WRLD" {
+                        continue;
+                    }
+                    if texture.is_none() {
+                        texture = text(&ov, b"ICON");
+                    }
+                    if mnam.is_none() {
+                        mnam = ov.raw(b"MNAM").filter(|s| s.data.len() >= 16).map(|s| s.data.clone());
+                    }
+                    if texture.is_some() && mnam.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
     }
+    let texture = texture?;
+    let m = mnam?;
     let i32_at = |o: usize| i32::from_le_bytes([m[o], m[o + 1], m[o + 2], m[o + 3]]);
     let i16_at = |o: usize| i16::from_le_bytes([m[o], m[o + 1]]) as i32;
     Some(WorldMap { root, transform, texture, usable: [i32_at(0) as f32, i32_at(4) as f32], nw: [i16_at(8), i16_at(10)], se: [i16_at(12), i16_at(14)] })
