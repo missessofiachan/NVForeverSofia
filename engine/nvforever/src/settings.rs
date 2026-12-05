@@ -852,7 +852,7 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             key: "bullet-time",
             group: GROUP_WORLD,
             label: "Bullet time",
-            note: "On: hold the rebindable control to slow world speed, spending AP per real second.",
+            note: "On: hold the Bullet Time control (bindable in Controls) to slow world speed, spending AP per real second.",
             switches: "",
             get: |_| fnv_sim::custom_tweaks::bullet_time(),
             set: |_, on| fnv_sim::custom_tweaks::set_bullet_time(on),
@@ -965,10 +965,11 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     );
 }
 
-/// Runtime system for `bullet-time`: hold `B` during gameplay to slow `Time<Virtual>` to
-/// `bullet-time-speed` while draining `bullet-time-drain` AP per real second.
+/// Runtime system for `bullet-time`: hold the rebindable `Control::BulletTime` control (bindable
+/// to any key, mouse button including Mouse 4/5, or gamepad button in Controls) during gameplay to
+/// slow `Time<Virtual>` to `bullet-time-speed` while draining `bullet-time-drain` AP per real second.
 fn tick_sofia_bullet_time(
-    keys: Res<ButtonInput<KeyCode>>,
+    input: nvf_play::bindings::ControlInput,
     real: Res<Time<Real>>,
     mut clock: ResMut<Time<Virtual>>,
     mut script: Option<ResMut<nvf_play::script::ScriptState>>,
@@ -976,7 +977,8 @@ fn tick_sofia_bullet_time(
     mut active: Local<bool>,
 ) {
     let enabled = fnv_sim::custom_tweaks::bullet_time();
-    let held = enabled && keys.pressed(KeyCode::KeyB);
+    let pressed = input.pressed(nvf_play::bindings::Control::BulletTime);
+    let held = enabled && pressed;
     let mut should_slow = false;
     if held && !clock.is_paused() {
         if let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) {

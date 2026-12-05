@@ -525,6 +525,9 @@ struct Bar {
     dir: Vec2,
 }
 
+#[derive(Component)]
+struct RaycastDot;
+
 /// A bar's picture's top left corner and size from the view's middle, its inner end
 /// `gap` from the middle and its middle line on the cross's.
 pub fn bar_rect(dir: Vec2, gap: f32) -> Rect {
@@ -606,6 +609,7 @@ fn spawn(commands: &mut Commands, kit: &Kit) {
                 r.spawn((Bar { dir: *dir }, at(rect.min.x, rect.min.y, rect.width(), rect.height()), picture_node(p.clone(), color), Visibility::Hidden, DrawnByTiles));
             }
         }
+        r.spawn((RaycastDot, at(-2.0, -2.0, 4.0, 4.0), BackgroundColor(color), Visibility::Hidden, DrawnByTiles));
         r.spawn((Texts, Node { position_type: PositionType::Absolute, ..default() }));
     });
 }
@@ -654,9 +658,10 @@ fn draw(
     mut kit: Local<Option<Kit>>,
     (mut shown, mut sweep, campfires): (Local<Option<Prompt>>, Option<ResMut<crate::test_aid::activation_sweep::ActivationSweep>>, Option<Res<crate::campfire::Campfires>>),
     mut root: Query<&mut Visibility, With<Root>>,
-    (mut crosses, mut bars): (
+    (mut crosses, mut bars, mut dots): (
         Query<(&Cross, &mut Visibility, &mut Node, Option<&mut ImageNode>), Without<Root>>,
         Query<(&Bar, &mut Visibility, &mut Node, &mut ImageNode), (Without<Root>, Without<Cross>)>,
+        Query<(&mut Visibility, &mut BackgroundColor), (With<RaycastDot>, Without<Root>, Without<Cross>, Without<Bar>)>,
     ),
     (texts, (roots, mut rebuild), glance): (Query<Entity, With<Texts>>, (Query<Entity, With<Root>>, crate::interface::HudRebuild), Option<Res<crate::pipboy::glance::Glance>>),
 ) {
@@ -793,6 +798,16 @@ fn draw(
         }
         if cross {
             place(&mut node, bar_rect(b.dir, gap));
+        }
+    }
+    let dot_hit = fnv_sim::custom_tweaks::raycast_crosshair_dot()
+        && !view_hidden
+        && !locks.movement
+        && (target.0.is_some() || foe || bar.as_ref().is_some_and(|b| b.0.is_some()));
+    for (mut v, mut bg) in &mut dots {
+        v.set_if_neq(show(dot_hit));
+        if bg.0 != colour {
+            bg.0 = colour;
         }
     }
     let shift = (*spread - TIP).max(0.0);

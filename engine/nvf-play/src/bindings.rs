@@ -102,6 +102,8 @@ pub enum Control {
     /// Run faster for AP while held (NVForever's own; acts only with NVF Features ›
     /// Advanced Movement › Sprint on, `crate::stance`).
     Sprint,
+    /// Slow time for AP while held (Sofia Gameplay › Bullet time).
+    BulletTime,
     /// Open or close photo mode (NVForever's own; not in the game's INI, `crate::photo_mode`).
     PhotoMode,
     /// The Pip-Boy glance's previous and next tab (NVForever's own; they act only while the
@@ -189,7 +191,7 @@ pub enum Control {
 /// maintainer's decision on #3002]; Photo Mode unbound, no key and no controller button,
 /// until the player binds it under Controls, Actions (the pause menu's Photo Mode entry
 /// opens it meanwhile) [design, #3634: the maintainer's decision].
-pub const GAME_CONTROLS: [(Control, &str, u32); 67] = [
+pub const GAME_CONTROLS: [(Control, &str, u32); 68] = [
 
     (Control::Forward, "Forward", 0x0011FF13),
     (Control::Back, "Back", 0x001FFF14),
@@ -222,6 +224,7 @@ pub const GAME_CONTROLS: [(Control, &str, u32); 67] = [
     (Control::LowerWeapon, "Lower Weapon", 0x0023FFFF),
     (Control::PipBoyGlance, "Pip-Boy Glance", 0xFFFFFFFF),
     (Control::Sprint, "Sprint", 0xFFFFFFFF),
+    (Control::BulletTime, "Bullet Time", 0xFFFFFFFF),
     (Control::PhotoMode, "Photo Mode", 0xFFFFFFFF),
     // Q and E, in the glance's input mode only (`Control::in_glance`).
     (Control::GlancePagePrev, "Glance Previous Page", 0x0010FFFF),
@@ -804,6 +807,7 @@ pub fn label(c: Control) -> &'static str {
         LowerWeapon => "Lower Weapon",
         PipBoyGlance => "Pip-Boy Glance",
         Sprint => "Sprint",
+        BulletTime => "Bullet Time",
         PhotoMode => "Photo Mode",
         GlancePagePrev => "Glance: Previous Page",
         GlancePageNext => "Glance: Next Page",
