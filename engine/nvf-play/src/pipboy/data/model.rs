@@ -158,23 +158,6 @@ impl MapTransform {
 }
 
 impl WorldMap {
-    /// Vanilla 2048x2048 maps inset the playable cells to `MAP_SPAN` (51/64); expanded
-    /// worldspace maps (e.g. Nova Arizona, FO3 Anniversary DC) with larger cell spans or
-    /// custom `MNAM` usable dimensions fill the full texture (`1.0`).
-    fn span(&self) -> f32 {
-        let across = self.se[0] - self.nw[0] + 1;
-        let down = self.nw[1] - self.se[1] + 1;
-        if (self.usable[0] - 2048.0).abs() < 1.0
-            && (self.usable[1] - 2048.0).abs() < 1.0
-            && across <= 64
-            && down <= 64
-        {
-            MAP_SPAN
-        } else {
-            1.0
-        }
-    }
-
     /// Where a position in this worldspace falls on its root's picture, in texture
     /// coordinates [observed: run08 captures of MapMenu traits, 2026-11-07].
     pub fn uv(&self, x: f32, y: f32) -> [f32; 2] {
@@ -182,8 +165,7 @@ impl WorldMap {
         let across = (self.se[0] - self.nw[0] + 1).max(1) as f32;
         let down = (self.nw[1] - self.se[1] + 1).max(1) as f32;
         let cells = [(x / CELL - self.nw[0] as f32) / across, ((self.nw[1] + 1) as f32 - y / CELL) / down];
-        let span = self.span();
-        [0.5 + span * (cells[0] - 0.5), 0.5 + span * (cells[1] - 0.5)]
+        [0.5 + MAP_SPAN * (cells[0] - 0.5), 0.5 + MAP_SPAN * (cells[1] - 0.5)]
     }
 
     /// The position in this worldspace at texture coordinates `uv` of its root's picture:
@@ -191,8 +173,7 @@ impl WorldMap {
     pub fn position(&self, uv: [f32; 2]) -> [f32; 2] {
         let across = (self.se[0] - self.nw[0] + 1).max(1) as f32;
         let down = (self.nw[1] - self.se[1] + 1).max(1) as f32;
-        let span = self.span();
-        let cells = [(uv[0] - 0.5) / span + 0.5, (uv[1] - 0.5) / span + 0.5];
+        let cells = [(uv[0] - 0.5) / MAP_SPAN + 0.5, (uv[1] - 0.5) / MAP_SPAN + 0.5];
         let map = [(cells[0] * across + self.nw[0] as f32) * CELL, ((self.nw[1] + 1) as f32 - cells[1] * down) * CELL];
         self.transform.undo(map)
     }
