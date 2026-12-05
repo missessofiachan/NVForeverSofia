@@ -24,6 +24,7 @@ macro_rules! eprintln {
 }
 
 mod activators;
+mod discord_rpc;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(any(target_os = "android", test))]
@@ -2394,6 +2395,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     app.add_plugins(default_plugins)
     .insert_resource(pre_window)
     .add_plugins((window_icon::WindowIconPlugin, window_mode::WindowModePlugin, keep_awake::KeepAwakePlugin, hdr::HdrPlugin, photo_lights::PhotoLightsPlugin))
+    .add_plugins(discord_rpc::DiscordRpcPlugin)
     .add_plugins(nvf_play::audio_out::AudioOutPlugin)
     .add_plugins((ArchivePlugin(game), lights::LightsPlugin, fog::FogPlugin, haze::HazePlugin, aerial::AerialPlugin, eye_adapt::EyeAdaptPlugin, emittance::EmittancePlugin, water::WaterPlugin, underwater_caustics::UnderwaterCausticsPlugin, tree::TreePlugin, terrain::TerrainPlugin, reflection::ReflectionPlugin, ripples::RipplesPlugin))
     .add_plugins(night_sky::NightSkyPlugin)

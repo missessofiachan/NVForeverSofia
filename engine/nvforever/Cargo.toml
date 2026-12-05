@@ -96,6 +96,7 @@ tracy-client = { version = "0.19", optional = true, default-features = false, fe
 # MIT/Apache-2.0, schannel MIT, openssl Apache-2.0, openssl-sys MIT. Android suppresses
 # player reports (NVF_REPORTS=0) and does not link system OpenSSL.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+discord-rich-presence = "0.2"
 
 # The first-start dialogs that ask for the game's folder (setup.rs); MIT.
 [target.'cfg(windows)'.dependencies]
