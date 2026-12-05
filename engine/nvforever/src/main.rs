@@ -2389,7 +2389,14 @@ fn run_with_args(line: Vec<String>) -> AppExit {
                 present_mode: if args.log_frame_times.is_some() || benchmarking { bevy::window::PresentMode::AutoNoVsync } else { default() },
                 // `NVF_SWAPCHAIN_LATENCY=<n>`: frames the swapchain may queue (images: n + 1;
                 // Bevy's 2 otherwise), for measuring frame generation's pacing.
-                desired_maximum_frame_latency: std::env::var("NVF_SWAPCHAIN_LATENCY").ok().and_then(|v| v.trim().parse::<u32>().ok()).and_then(std::num::NonZeroU32::new),
+                desired_maximum_frame_latency: std::env::var("NVF_SWAPCHAIN_LATENCY")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<u32>().ok())
+                    .or_else(|| {
+                        let v = fnv_sim::custom_tweaks::sofia_swapchain_latency();
+                        (v > 0).then_some(v)
+                    })
+                    .and_then(std::num::NonZeroU32::new),
                 ..default()
             }),
             ..default()

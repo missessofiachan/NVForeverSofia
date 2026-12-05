@@ -36,6 +36,8 @@ static SOFIA_SMART_LAUNCHERS: AtomicBool = AtomicBool::new(true);
 static SOFIA_FLUSH_GRENADES: AtomicBool = AtomicBool::new(true);
 static SOFIA_COVER_PREFIRE: AtomicBool = AtomicBool::new(true);
 static SOFIA_FIRETEAM_ROLES: AtomicBool = AtomicBool::new(true);
+static SOFIA_INPUT_BUFFER_MS: AtomicU32 = AtomicU32::new(80);
+static SOFIA_SWAPCHAIN_LATENCY: AtomicU32 = AtomicU32::new(0);
 static SOFIA_SMART_RETREAT: AtomicBool = AtomicBool::new(true);
 static SOFIA_DOOR_HOLD: AtomicBool = AtomicBool::new(true);
 static SOFIA_GROUP_LOOT: AtomicBool = AtomicBool::new(false);
@@ -724,6 +726,51 @@ pub fn sofia_take_flush_slot(actor_id: u32, clock: f32) -> bool {
         g.1.retain(|_, &mut t| clock - t < 20.0);
     }
     true
+}
+
+/// Sofia Controls — Input Buffering window in milliseconds (0 = Off, 80, 120).
+pub fn sofia_input_buffer_ms() -> u32 {
+    SOFIA_INPUT_BUFFER_MS.load(Ordering::Relaxed)
+}
+
+pub fn set_sofia_input_buffer_ms(ms: u32) {
+    SOFIA_INPUT_BUFFER_MS.store(ms.min(200), Ordering::Relaxed);
+}
+
+static SOFIA_JUMP_BUFFER: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
+
+pub fn sofia_note_jump_press() {
+    if sofia_input_buffer_ms() == 0 {
+        return;
+    }
+    if let Ok(mut g) = SOFIA_JUMP_BUFFER.get_or_init(|| Mutex::new(None)).lock() {
+        *g = Some(std::time::Instant::now());
+    }
+}
+
+pub fn sofia_jump_buffered() -> bool {
+    let ms = sofia_input_buffer_ms();
+    if ms == 0 {
+        return false;
+    }
+    let Some(m) = SOFIA_JUMP_BUFFER.get() else { return false };
+    let Ok(mut g) = m.lock() else { return false };
+    if let Some(at) = *g {
+        if at.elapsed().as_millis() <= ms as u128 {
+            return true;
+        }
+        *g = None;
+    }
+    false
+}
+
+/// Sofia Controls — Swapchain max in-flight frames (0 = Auto, 1, 2, 3).
+pub fn sofia_swapchain_latency() -> u32 {
+    SOFIA_SWAPCHAIN_LATENCY.load(Ordering::Relaxed)
+}
+
+pub fn set_sofia_swapchain_latency(frames: u32) {
+    SOFIA_SWAPCHAIN_LATENCY.store(frames.min(3), Ordering::Relaxed);
 }
 
 /// Sofia AI Suite — Squad Fireteam Roles (Pin & Push) toggle.

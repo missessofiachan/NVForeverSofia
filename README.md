@@ -205,6 +205,11 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Doorway hold for backup** (`sofia-door-hold`): Lone gunmen approaching narrow doorways/chokepoints hold back briefly for nearby teammates to stack up instead of trickling in one-by-one.
 - **Fireteam Pin & Push** (`sofia-fireteam-roles`): Automatic/rifle fighters extend suppressive `sofia-cover-prefire` while shotgun/melee squadmates exploit the suppression window to push angles.
 
+### Gameplay → Sofia Controls
+- **Sub-tick mouse aim** (`sofia-subtick-aim`): Compensates for half-frame mouse flick quantization when firing so fast flick shots land where you clicked.
+- **Input buffering (Jump)** (`sofia-input-buffer`): `Off`, `80 ms`, `120 ms` — buffers early Jump presses before landing so they fire on the first valid frame.
+- **Swapchain max latency** (`sofia-swapchain-latency`): `Auto`, `1 Frame`, `2 Frames`, `3 Frames` — caps in-flight GPU frames (`desired_maximum_frame_latency`, applies on next launch).
+
 ## Native Linux Build & Install
 
 To compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-core Core Ultra 7 265K / 32GB RAM / RTX 4080 Super) using `nightly`, `sccache`, and `clang` + `mold` inside the `fedora` distrobox, and install them to `/var/mnt/nvme-game-1/nvfor/`:

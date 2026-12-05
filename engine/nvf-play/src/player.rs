@@ -803,7 +803,13 @@ pub fn read_input(
     });
     // The player's tweak: holding Jump jumps again on landing [design: docs/design/tweaks.md].
     let repeat = tweaks.as_ref().is_some_and(|t| t.repeat_jumping);
-    if input.just_pressed(Control::Jump) || (repeat && input.pressed(Control::Jump)) {
+    if input.just_pressed(Control::Jump) {
+        fnv_sim::custom_tweaks::sofia_note_jump_press();
+    }
+    if input.just_pressed(Control::Jump)
+        || (repeat && input.pressed(Control::Jump))
+        || fnv_sim::custom_tweaks::sofia_jump_buffered()
+    {
         intent.jump = true;
     }
     JUMP_HELD.store(input.pressed(Control::Jump), std::sync::atomic::Ordering::Relaxed);

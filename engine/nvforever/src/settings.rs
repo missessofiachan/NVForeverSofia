@@ -1226,6 +1226,78 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    const INPUT_BUFFER_CHOICES: &[(&str, u32)] = &[("Off", 0), ("80 ms", 80), ("120 ms", 120)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-input-buffer",
+            group: GROUP_WORLD,
+            label: "Input buffering (Jump)",
+            note: "Buffers Jump presses for 80ms or 120ms before landing so early presses execute on the first valid frame instead of being eaten.",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| INPUT_BUFFER_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::sofia_input_buffer_ms();
+                INPUT_BUFFER_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| *n).unwrap_or("80 ms").to_string()
+            },
+            pick: |_, name| {
+                let val = INPUT_BUFFER_CHOICES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v).unwrap_or(80);
+                fnv_sim::custom_tweaks::set_sofia_input_buffer_ms(val);
+                true
+            },
+            save: |_| fnv_sim::custom_tweaks::sofia_input_buffer_ms().to_string(),
+            load: |_, s| {
+                if let Ok(v) = s.trim().parse::<u32>() {
+                    fnv_sim::custom_tweaks::set_sofia_input_buffer_ms(v);
+                    return true;
+                }
+                false
+            },
+            ask_keep: false,
+        },
+    );
+
+    const SWAPCHAIN_LATENCY_CHOICES: &[(&str, u32)] = &[("Auto", 0), ("1 Frame", 1), ("2 Frames", 2), ("3 Frames", 3)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-swapchain-latency",
+            group: GROUP_WORLD,
+            label: "Swapchain max latency",
+            note: "Caps in-flight GPU frames (1 = lowest latency, 2 = balanced, Auto = driver default). Takes effect on next launch (NVF_SWAPCHAIN_LATENCY env var overrides).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| SWAPCHAIN_LATENCY_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::sofia_swapchain_latency();
+                SWAPCHAIN_LATENCY_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| *n).unwrap_or("Auto").to_string()
+            },
+            pick: |_, name| {
+                let val = SWAPCHAIN_LATENCY_CHOICES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v).unwrap_or(0);
+                fnv_sim::custom_tweaks::set_sofia_swapchain_latency(val);
+                true
+            },
+            save: |_| fnv_sim::custom_tweaks::sofia_swapchain_latency().to_string(),
+            load: |_, s| {
+                if let Ok(v) = s.trim().parse::<u32>() {
+                    fnv_sim::custom_tweaks::set_sofia_swapchain_latency(v);
+                    return true;
+                }
+                false
+            },
+            ask_keep: false,
+        },
+    );
+
     add_setting(
         app,
         Setting {
