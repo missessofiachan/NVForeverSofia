@@ -286,9 +286,26 @@ fn read_words(sim: Res<SimState>, mut commands: Commands) {
     commands.insert_resource(refusals);
 }
 
-fn rest_opens(input: ControlInput, mut out: MessageWriter<OpenWait>, time: Res<Time<Real>>, tweaks: Option<Res<crate::tweaks::TweakSettings>>, mut held: Local<Option<f32>>) {
+fn rest_opens(
+    input: ControlInput,
+    mut out: MessageWriter<OpenWait>,
+    time: Res<Time<Real>>,
+    tweaks: Option<Res<crate::tweaks::TweakSettings>>,
+    target: Option<Res<crate::activate::Target>>,
+    mut held: Local<Option<f32>>,
+) {
     // Quick Loot has the key while its list shows: Take All (`crate::quick_loot`).
     if crate::quick_loot::holds_input() {
+        *held = None;
+        return;
+    }
+    // Group Loot has `T` while aiming at a dead corpse (`Action::Search`).
+    if fnv_sim::custom_tweaks::group_loot()
+        && target
+            .as_deref()
+            .and_then(|t| t.0.as_ref())
+            .is_some_and(|t| t.action == crate::activate::outcome::Action::Search)
+    {
         *held = None;
         return;
     }
