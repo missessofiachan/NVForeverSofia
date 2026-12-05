@@ -1034,7 +1034,7 @@ fn measure(
         state.stats.sun_measured += people.len();
         state.stats.shaded += sunlit.iter().filter(|lit| !**lit).count();
     }
-    let light: Vec<f64> = people
+    let mut light: Vec<f64> = people
         .iter()
         .zip(&sunlit)
         .map(|(p, &lit)| match own_light(p) {
@@ -1042,6 +1042,13 @@ fn measure(
             None => light_at(sky.as_deref(), &lights, p.chest(), lit),
         })
         .collect();
+    // Crouching inside a bush/foliage volume reduces effective light level by 70%
+    // (unless Pip-Boy light is on), updating both the LIGHT HUD meter and NPC sight.
+    if let (Some(p0), Some(l0)) = (people.first(), light.first_mut()) {
+        if p0.sneaking && !pip_on && fnv_sim::sofia_stealth::in_bush_concealment(p0.feet) {
+            *l0 *= 0.30;
+        }
+    }
     if let Some(g) = gauges.as_deref_mut() {
         g.light = light.first().copied().unwrap_or(0.0) as f32;
     }

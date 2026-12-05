@@ -153,6 +153,43 @@ pub fn set_stealth_dir_ring(on: bool) {
     STEALTH_DIR_RING.store(on, Ordering::Relaxed);
 }
 
+static BUSH_VOLUMES: OnceLock<Mutex<Vec<([f32; 3], f32)>>> = OnceLock::new();
+static HAS_BUSHES: AtomicBool = AtomicBool::new(false);
+
+/// Register a bush/foliage concealment volume `(center_pos, radius)` when a cell spawns.
+pub fn register_bush_volume(pos: [f32; 3], radius: f32) {
+    let list = BUSH_VOLUMES.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut guard) = list.lock() {
+        if guard.iter().any(|(p, _)| (p[0] - pos[0]).abs() < 4.0 && (p[1] - pos[1]).abs() < 4.0) {
+            return;
+        }
+        if guard.len() >= 4096 {
+            guard.drain(..1024);
+        }
+        guard.push((pos, radius));
+        HAS_BUSHES.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Returns `true` if `feet` is tucked inside a registered bush/foliage volume.
+pub fn in_bush_concealment(feet: [f32; 3]) -> bool {
+    if !HAS_BUSHES.load(Ordering::Relaxed) {
+        return false;
+    }
+    let Some(list) = BUSH_VOLUMES.get() else {
+        return false;
+    };
+    let Ok(guard) = list.lock() else {
+        return false;
+    };
+    guard.iter().any(|&(p, r)| {
+        let dx = feet[0] - p[0];
+        let dy = feet[1] - p[1];
+        let dz = feet[2] - p[2];
+        dx * dx + dy * dy <= r * r && dz >= -50.0 && dz <= r + 40.0
+    })
+}
+
 /// Max distance in game units (`0` = Perception-based, matching the compass).
 pub fn stealth_indicator_range() -> f32 {
     let v = STEALTH_INDICATOR_RANGE.load(Ordering::Relaxed);
