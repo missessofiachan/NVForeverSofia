@@ -4,6 +4,7 @@
 //! `Pause Menu → Settings → Gameplay → Sofia Stealth`, and persisted in `NVForever.ini`.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 // ---------------------------------------------------------------------------
 // Settings (atomics, live-tweakable from Pause Menu & persisted in NVForever.ini)
@@ -20,6 +21,7 @@ static STEALTH_BODY_DISCOVERY: AtomicBool = AtomicBool::new(false);
 static STEALTH_INDICATORS: AtomicBool = AtomicBool::new(false);
 static STEALTH_DIR_RING: AtomicBool = AtomicBool::new(false);
 static STEALTH_INDICATOR_RANGE: AtomicU32 = AtomicU32::new(2500);
+static STEALTH_LURES: AtomicBool = AtomicBool::new(false);
 
 pub fn stealth_vision() -> bool {
     STEALTH_VISION.load(Ordering::Relaxed)
@@ -98,6 +100,56 @@ pub fn stealth_indicator_range() -> f32 {
 }
 pub fn set_stealth_indicator_range(dist: u32) {
     STEALTH_INDICATOR_RANGE.store(if dist == 0 { 0 } else { dist.clamp(500, 10000) }, Ordering::Relaxed);
+}
+
+pub fn stealth_lures() -> bool {
+    STEALTH_LURES.load(Ordering::Relaxed)
+}
+pub fn set_stealth_lures(on: bool) {
+    STEALTH_LURES.store(on, Ordering::Relaxed);
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StealthLure {
+    pub pos: [f32; 3],
+    pub range: f32,
+    pub ttl: f32,
+}
+
+static LURE_QUEUE: OnceLock<Mutex<Vec<StealthLure>>> = OnceLock::new();
+
+/// Record a world/wall impact distraction lure at `pos` with hearing radius `range`.
+pub fn record_impact_lure(pos: [f32; 3], range: f32) {
+    if !stealth_lures() || range <= 0.0 {
+        return;
+    }
+    let lock = LURE_QUEUE.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut q) = lock.lock() {
+        if q.len() >= 16 {
+            q.remove(0);
+        }
+        q.push(StealthLure { pos, range, ttl: 8.0 });
+    }
+}
+
+/// Tick active distraction lures and return the nearest lure within range of `npc_pos`.
+pub fn nearest_impact_lure(npc_pos: [f32; 3], dt: f32) -> Option<[f32; 3]> {
+    if !stealth_lures() {
+        return None;
+    }
+    let lock = LURE_QUEUE.get()?;
+    let mut q = lock.lock().ok()?;
+    for l in q.iter_mut() {
+        l.ttl -= dt;
+    }
+    q.retain(|l| l.ttl > 0.0);
+    q.iter()
+        .filter_map(|l| {
+            let d = (l.pos[0] - npc_pos[0]).hypot(l.pos[1] - npc_pos[1]);
+            (d <= l.range).then_some((l.pos, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(p, _)| p)
 }
 
 // ---------------------------------------------------------------------------

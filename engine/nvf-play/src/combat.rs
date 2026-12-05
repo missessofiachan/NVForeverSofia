@@ -6620,6 +6620,9 @@ fn fly(
                         let from = if f.p.hitscan { f.origin } else { before };
                         let d = vec::sub(point, from);
                         let dir = if vec::len(d) > 1e-3 { vec::scale(d, 1.0 / vec::len(d)) } else { [0.0; 3] };
+                        if actor.is_none() && f.by.actor == FormId::PLAYER_REF && fnv_sim::sofia_stealth::stealth_lures() {
+                            fnv_sim::sofia_stealth::record_impact_lure(point, 650.0);
+                        }
                         let since = c.time - f.p.age;
                         c.pending.push(Pending { due: c.time + delay, actor, part, object, point, dir, normal, material, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult });
                         // DT-based Armor Penetration & Over-Penetration (`sofia-overpenetration`).

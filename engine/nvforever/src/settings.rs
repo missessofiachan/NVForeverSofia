@@ -1441,6 +1441,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "sofia-stealth-lures",
+            group: GROUP_WORLD,
+            label: "Impact / distraction lures",
+            note: "On: shooting a wall/surface with a silenced weapon or hitting nearby surfaces draws nearby unaware guards to investigate the impact point.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_lures(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_lures(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "sofia-stealth-vision",
             group: GROUP_WORLD,
             label: "Peripheral vision & darkness stealth",
@@ -1858,6 +1872,61 @@ fn tick_sofia_companion_revive(
     }
 }
 
+/// Runtime system for `sofia-stealth-lures`: when a player shot/object hits a world surface,
+/// turns and draws the nearest unaware guard within 650 units toward the impact point.
+fn tick_sofia_stealth_lures(
+    time: Res<Time>,
+    state: Res<State<nvf_play::PlayState>>,
+    mut script: Option<ResMut<nvf_play::script::ScriptState>>,
+    mut sim: Option<ResMut<nvf_play::sim::SimState>>,
+) {
+    if !fnv_sim::sofia_stealth::stealth_lures() || *state.get() != nvf_play::PlayState::Playing {
+        return;
+    }
+    let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) else {
+        return;
+    };
+    let dt = time.delta_secs();
+    nvf_play::script::with_world(rt, sim, |rt| {
+        let g = &mut rt.game;
+        let placed = g.world.placed;
+        let actors: Vec<fnv_sim::FormId> = g
+            .loaded_cells
+            .iter()
+            .filter_map(|c| placed.by_cell.get(c))
+            .flatten()
+            .copied()
+            .filter(|r| *r != fnv_sim::FormId::PLAYER_REF && placed.get(*r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE")))
+            .collect();
+        for r in actors {
+            if !g.present(r) || g.is_dead(r) || g.extra.get(&r).is_some_and(|e| e.teammate) {
+                continue;
+            }
+            if g.in_combat_with(fnv_sim::FormId::PLAYER_REF, r) {
+                continue;
+            }
+            let Some(pos) = g.world.peek(r).map(|s| s.pos) else { continue };
+            if let Some(lure) = fnv_sim::sofia_stealth::nearest_impact_lure(pos, dt) {
+                let dx = lure[0] - pos[0];
+                let dy = lure[1] - pos[1];
+                let dist = dx.hypot(dy);
+                if dist > 48.0 {
+                    let yaw = dx.atan2(dy);
+                    let step = (90.0 * dt).min(dist - 48.0);
+                    let nx = pos[0] + (dx / dist) * step;
+                    let ny = pos[1] + (dy / dist) * step;
+                    if let Ok(s) = g.world.get(r) {
+                        s.pos[0] = nx;
+                        s.pos[1] = ny;
+                        s.rot[2] = yaw;
+                    }
+                }
+                break; // Single-responder: only draw the nearest unaware guard.
+            }
+        }
+    });
+}
+
 /// List the renderer's switches: those whose module is part of this run.
 pub fn register(app: &mut App) {
     let given = given_switches(app.world().resource::<Args>(), &crate::command_line());
@@ -1928,7 +1997,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
-    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive));
+    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures));
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {
