@@ -17,6 +17,7 @@ static STEALTH_HEARING: AtomicBool = AtomicBool::new(false);
 static STEALTH_SILENT_CROUCH: AtomicBool = AtomicBool::new(false);
 static STEALTH_SMART_SEARCH: AtomicBool = AtomicBool::new(false);
 static STEALTH_BODY_DISCOVERY: AtomicBool = AtomicBool::new(false);
+static STEALTH_INDICATORS: AtomicBool = AtomicBool::new(false);
 
 pub fn stealth_vision() -> bool {
     STEALTH_VISION.load(Ordering::Relaxed)
@@ -72,6 +73,13 @@ pub fn stealth_body_discovery() -> bool {
 }
 pub fn set_stealth_body_discovery(on: bool) {
     STEALTH_BODY_DISCOVERY.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_indicators() -> bool {
+    STEALTH_INDICATORS.load(Ordering::Relaxed)
+}
+pub fn set_stealth_indicators(on: bool) {
+    STEALTH_INDICATORS.store(on, Ordering::Relaxed);
 }
 
 // ---------------------------------------------------------------------------

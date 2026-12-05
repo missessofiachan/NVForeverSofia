@@ -1354,6 +1354,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "sofia-stealth-indicators",
+            group: GROUP_WORLD,
+            label: "Detection indicators above heads",
+            note: "On: displays floating '?' (suspicious/noticed) and '!' (detected) indicators over nearby NPCs' heads.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_indicators(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_indicators(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "sofia-stealth-vision",
             group: GROUP_WORLD,
             label: "Peripheral vision & darkness stealth",

@@ -261,7 +261,7 @@ impl Plugin for WorldMarksPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<NameTags>().init_resource::<HiddenTags>().init_resource::<Pings>().init_resource::<Tables>().add_systems(Update, ping_input.in_set(PlaySet::Input).after(crate::control::read_controls)).add_systems(
             Update,
-            (take_pings, ping_sound, draw, trace_tags).chain().in_set(PlaySet::Ui),
+            (take_pings, ping_sound, draw, draw_stealth_hud, trace_tags).chain().in_set(PlaySet::Ui),
         );
         // The rows stand in Gameplay > Co-op (`settings_layout::SECTIONS`); the fade
         // distances are lists of 7 (docs/design/settings-page.md: 7 or fewer values are a
@@ -473,6 +473,128 @@ fn on_screen(cam: &Camera, t: &GlobalTransform, size: Vec2, p: [f32; 3]) -> Opti
     Some((s, in_front))
 }
 
+/// Ubisoft-style stealth detection HUD:
+/// - Directional detection bars on a ring around the center crosshair pointing toward every
+///   suspicious/detected NPC (even behind or off-screen), growing and shifting white → amber → red.
+/// - Overhead filling suspicion bar right above each visible suspicious/detected NPC's head.
+fn draw_stealth_hud(
+    mut commands: Commands,
+    sim: Option<Res<SimState>>,
+    script: Option<Res<crate::script::ScriptState>>,
+    state: Res<State<PlayState>>,
+    cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut spawned: Local<Vec<Entity>>,
+) {
+    for e in spawned.drain(..) {
+        commands.entity(e).despawn();
+    }
+    if !matches!(*state.get(), PlayState::Playing) || !fnv_sim::sofia_stealth::stealth_indicators() {
+        return;
+    }
+    let (Some(rt), Some(sim_ref), Ok((cam, ct)), Ok(window)) = (
+        script.as_deref().and_then(|s| s.rt.as_ref()),
+        sim.as_deref(),
+        cameras.single(),
+        windows.single(),
+    ) else {
+        return;
+    };
+    let size = window.size();
+    let eye = ct.translation();
+    let fwd = ct.forward().as_vec3();
+    let right = ct.right().as_vec3();
+
+    for (&(detector, target), &(det, _)) in &rt.game.detection.pairs {
+        if target != fnv_sim::FormId::PLAYER_REF || det.band == fnv_game::detection::Band::Hidden {
+            continue;
+        }
+        if rt.game.is_dead(detector) {
+            continue;
+        }
+        let Some(r) = sim_ref.world.peek(detector) else { continue };
+        let at = [r.pos[0], r.pos[1], r.pos[2] + PING_ACTOR_HEIGHT];
+        let world_pos = space::to_bevy(at);
+        let dist = world_pos.distance(eye);
+        if dist > 2800.0 {
+            continue;
+        }
+        let fill = if det.band == fnv_game::detection::Band::Detected {
+            1.0
+        } else {
+            ((det.value + 20.0) / 20.0).clamp(0.08, 0.99) as f32
+        };
+        let color = if det.band == fnv_game::detection::Band::Detected {
+            Color::srgba(0.95, 0.18, 0.15, 0.95)
+        } else {
+            Color::srgba(1.0, 1.0 - 0.38 * fill, 1.0 - 0.85 * fill, 0.55 + 0.45 * fill)
+        };
+
+        // 1. Directional detection indicator on a 96px ring around the center crosshair.
+        let to_npc = world_pos - eye;
+        let dx = to_npc.dot(right);
+        let dy = to_npc.dot(fwd);
+        let theta = dx.atan2(dy);
+        let radius = 96.0;
+        let bar_w = 6.0;
+        let bar_h = 14.0 + 22.0 * fill;
+        let cx = size.x * 0.5 + theta.sin() * radius - bar_w * 0.5;
+        let cy = size.y * 0.5 - theta.cos() * radius - bar_h * 0.5;
+        let dir_ent = commands
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(cx),
+                    top: Val::Px(cy),
+                    width: Val::Px(bar_w),
+                    height: Val::Px(bar_h),
+                    ..default()
+                },
+                BackgroundColor(color),
+                UiTransform::from_rotation(Rot2::radians(theta)),
+                Pickable::IGNORE,
+            ))
+            .id();
+        spawned.push(dir_ent);
+
+        // 2. Overhead filling suspicion bar when the NPC is on-screen.
+        if let Some((s, true)) = on_screen(cam, ct, size, at) {
+            if (0.0..=1.0).contains(&s.x) && (0.0..=1.0).contains(&s.y) {
+                let track_w = 40.0;
+                let track_h = 5.0;
+                let px = s.x * size.x - track_w * 0.5;
+                let py = s.y * size.y + 4.0;
+                let bar_ent = commands
+                    .spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(px),
+                            top: Val::Px(py),
+                            width: Val::Px(track_w),
+                            height: Val::Px(track_h),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)),
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Node {
+                                width: Val::Px(track_w * fill),
+                                height: Val::Px(track_h),
+                                ..default()
+                            },
+                            BackgroundColor(color),
+                            Pickable::IGNORE,
+                        ));
+                    })
+                    .id();
+                spawned.push(bar_ent);
+            }
+        }
+    }
+}
+
 /// The name tags' switches: on, and the hidden ones.
 type TagParams<'w> = (Res<'w, NameTags>, Res<'w, HiddenTags>);
 
@@ -484,7 +606,7 @@ fn draw(
     mates: Res<SocialMates>,
     heads: Res<crate::emotes::MateHeads>,
     loc: Option<Res<Location>>,
-    sim: Option<Res<SimState>>,
+    (sim, script): (Option<Res<SimState>>, Option<Res<crate::script::ScriptState>>),
     state: Res<State<PlayState>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -557,6 +679,32 @@ fn draw(
                         trf("{feet} ft", &[("feet", &feet)])
                     });
                     want.push((Shown { kind: MarkKind::Ping, label: String::new(), distance, focus: focus(s), fade }, s));
+                }
+            }
+        }
+        if fnv_sim::sofia_stealth::stealth_indicators() {
+            if let (Some(rt), Some(sim_ref)) = (script.as_deref().and_then(|s| s.rt.as_ref()), sim.as_deref()) {
+                for (&(detector, target), &(det, _)) in &rt.game.detection.pairs {
+                    if target != fnv_sim::FormId::PLAYER_REF || det.band == fnv_game::detection::Band::Hidden {
+                        continue;
+                    }
+                    if rt.game.is_dead(detector) {
+                        continue;
+                    }
+                    let Some(r) = sim_ref.world.peek(detector) else { continue };
+                    let at = [r.pos[0], r.pos[1], r.pos[2] + PING_ACTOR_HEIGHT];
+                    let dist = space::to_bevy(at).distance(eye);
+                    let Some(fade) = tag_fade(dist, 1200.0, 2500.0) else { continue };
+                    let Some((s, true)) = on_screen(cam, ct, size, at) else { continue };
+                    if !(0.0..=1.0).contains(&s.x) || !(0.0..=1.0).contains(&s.y) {
+                        continue;
+                    }
+                    let label = match det.band {
+                        fnv_game::detection::Band::Detected => "!".to_string(),
+                        fnv_game::detection::Band::Noticed => "?".to_string(),
+                        fnv_game::detection::Band::Hidden => continue,
+                    };
+                    want.push((Shown { kind: MarkKind::NameTag, label, distance: None, focus: true, fade }, s));
                 }
             }
         }
