@@ -20,6 +20,7 @@
 pub mod actions;
 pub mod clock;
 pub mod custom_tweaks;
+pub mod realistic_gunplay;
 pub mod extract;
 pub mod form;
 pub mod forms;

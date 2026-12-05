@@ -1059,6 +1059,187 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             ask_keep: false,
         },
     );
+
+    // ---- Realistic Gunplay (ballistics, spread/bloom, over-penetration) ----
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-realistic-ballistics",
+            group: GROUP_WORLD,
+            label: "Realistic ballistics",
+            note: "On: replaces hitscan ballistic rounds with physical projectiles (muzzle velocity, gravity drop, zeroing, optional Config/PBB/*.ini overrides).",
+            switches: "",
+            get: |_| fnv_sim::realistic_gunplay::realistic_ballistics(),
+            set: |_, on| fnv_sim::realistic_gunplay::set_realistic_ballistics(on),
+            slider: None,
+        },
+    );
+
+    const GRAV_CHOICES: &[(&str, f32)] = &[("0.5x", 0.5), ("1.0x", 1.0), ("1.5x", 1.5), ("2.0x", 2.0)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "ballistics-gravity-mult",
+            group: GROUP_WORLD,
+            label: "Ballistics gravity multiplier",
+            note: "Scales ballistic projectile gravity drop (1.0x = Earth gravity 9.81 m/s²).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| GRAV_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{:.1}x", fnv_sim::realistic_gunplay::ballistics_gravity_mult()),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(1.0);
+                fnv_sim::realistic_gunplay::set_ballistics_gravity_mult(val);
+                true
+            },
+            save: |_| format!("{:.1}x", fnv_sim::realistic_gunplay::ballistics_gravity_mult()),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(1.0);
+                fnv_sim::realistic_gunplay::set_ballistics_gravity_mult(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "ballistics-drag",
+            group: GROUP_WORLD,
+            label: "Aerodynamic drag",
+            note: "On: ballistic rounds lose velocity over distance and drop steeper at long range.",
+            switches: "",
+            get: |_| fnv_sim::realistic_gunplay::ballistics_drag(),
+            set: |_, on| fnv_sim::realistic_gunplay::set_ballistics_drag(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-realistic-spread",
+            group: GROUP_WORLD,
+            label: "Realistic spread & recoil bloom",
+            note: "On: tight ADS first-shot precision with sustained-fire bloom, movement/crouch, Strength, crippled arm, and weapon condition modifiers.",
+            switches: "",
+            get: |_| fnv_sim::realistic_gunplay::realistic_spread(),
+            set: |_, on| fnv_sim::realistic_gunplay::set_realistic_spread(on),
+            slider: None,
+        },
+    );
+
+    const BLOOM_CHOICES: &[(&str, f32)] = &[("1.5x", 1.5), ("2.0x", 2.0), ("2.5x", 2.5)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "spread-bloom-cap",
+            group: GROUP_WORLD,
+            label: "Spread bloom cap",
+            note: "Maximum sustained-fire spread multiplier (default 2.0x).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| BLOOM_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{:.1}x", fnv_sim::realistic_gunplay::spread_bloom_cap()),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(2.0);
+                fnv_sim::realistic_gunplay::set_spread_bloom_cap(val);
+                true
+            },
+            save: |_| format!("{:.1}x", fnv_sim::realistic_gunplay::spread_bloom_cap()),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(2.0);
+                fnv_sim::realistic_gunplay::set_spread_bloom_cap(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    const SETTLE_CHOICES: &[(&str, f32)] = &[("1.0s", 1.0), ("1.5s", 1.5), ("2.0s", 2.0), ("3.0s", 3.0)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "spread-settle-time",
+            group: GROUP_WORLD,
+            label: "Spread settle time",
+            note: "Time without firing before sustained-fire bloom resets (default 2.0s).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| SETTLE_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{:.1}s", fnv_sim::realistic_gunplay::spread_settle_time()),
+            pick: |_, name| {
+                let val = name.trim().trim_end_matches('s').parse::<f32>().unwrap_or(2.0);
+                fnv_sim::realistic_gunplay::set_spread_settle_time(val);
+                true
+            },
+            save: |_| format!("{:.1}s", fnv_sim::realistic_gunplay::spread_settle_time()),
+            load: |_, name| {
+                let val = name.trim().trim_end_matches('s').parse::<f32>().unwrap_or(2.0);
+                fnv_sim::realistic_gunplay::set_spread_settle_time(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-overpenetration",
+            group: GROUP_WORLD,
+            label: "Armor & body over-penetration",
+            note: "On: high-energy/AP ballistic rounds can punch through armor and flesh to hit targets behind (Hollow Point never over-penetrates).",
+            switches: "",
+            get: |_| fnv_sim::realistic_gunplay::overpenetration(),
+            set: |_, on| fnv_sim::realistic_gunplay::set_overpenetration(on),
+            slider: None,
+        },
+    );
+
+    const OVERPEN_CHOICES: &[(&str, u32)] = &[("2", 2), ("3", 3), ("4", 4)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "overpen-max-targets",
+            group: GROUP_WORLD,
+            label: "Over-penetration max targets",
+            note: "Maximum actors a single over-penetrating round can hit (default 3).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| OVERPEN_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{}", fnv_sim::realistic_gunplay::overpen_max_targets()),
+            pick: |_, name| {
+                let val = name.trim().parse::<u32>().unwrap_or(3);
+                fnv_sim::realistic_gunplay::set_overpen_max_targets(val);
+                true
+            },
+            save: |_| format!("{}", fnv_sim::realistic_gunplay::overpen_max_targets()),
+            load: |_, name| {
+                let val = name.trim().parse::<u32>().unwrap_or(3);
+                fnv_sim::realistic_gunplay::set_overpen_max_targets(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
 }
 
 /// Runtime system for `bullet-time`: hold the rebindable `Control::BulletTime` control (bindable
