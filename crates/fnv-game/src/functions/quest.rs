@@ -121,6 +121,51 @@ pub fn get_quest_variable(g: &mut Game, ctx: &Ctx, a: &Args) -> Result<Value, St
     }
     let q = quest(g, a, 0)?;
     let i = a.int(1)? as u16;
+    // Sofia Gameplay: configurable max humanoid & pet companion limits.
+    if ctx.in_condition && g.data.name(q).eq_ignore_ascii_case("VNPCFollowers") {
+        let script = g.instances.get(&InstKey::Quest { quest: q }).and_then(|inst| inst.script);
+        if let Some(vname) = g.var_name(script, i) {
+            if vname.eq_ignore_ascii_case("bHumanoidInParty") {
+                let max = fnv_sim::custom_tweaks::max_humanoid_companions();
+                if max != 1 {
+                    let count = g
+                        .extra
+                        .iter()
+                        .filter(|(&r, e)| {
+                            e.teammate
+                                && !e.dead
+                                && g.world
+                                    .peek(r)
+                                    .and_then(|s| g.world.forms.sigs.get(&s.base))
+                                    .is_some_and(|sig| sig == b"NPC_")
+                        })
+                        .count() as u32;
+                    if max == 0 || count < max {
+                        return Ok(Value::ZERO);
+                    }
+                }
+            } else if vname.eq_ignore_ascii_case("bCritterInParty") {
+                let max = fnv_sim::custom_tweaks::max_pet_companions();
+                if max != 1 {
+                    let count = g
+                        .extra
+                        .iter()
+                        .filter(|(&r, e)| {
+                            e.teammate
+                                && !e.dead
+                                && g.world
+                                    .peek(r)
+                                    .and_then(|s| g.world.forms.sigs.get(&s.base))
+                                    .is_some_and(|sig| sig == b"CREA")
+                        })
+                        .count() as u32;
+                    if max == 0 || count < max {
+                        return Ok(Value::ZERO);
+                    }
+                }
+            }
+        }
+    }
     Ok(g.var(InstKey::Quest { quest: q }, i))
 }
 

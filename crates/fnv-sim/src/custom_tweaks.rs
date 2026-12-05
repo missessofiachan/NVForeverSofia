@@ -115,6 +115,27 @@ pub fn set_shop_stock_mult(mult: u32) {
     SHOP_STOCK_MULT.store(mult.clamp(1, 20), Ordering::Relaxed);
 }
 
+/// Max humanoid companions (`1` = vanilla, `0` = Unlimited).
+static MAX_HUMANOID_COMPANIONS: AtomicU32 = AtomicU32::new(1);
+/// Max pet/non-humanoid companions like ED-E & Rex (`1` = vanilla, `0` = Unlimited).
+static MAX_PET_COMPANIONS: AtomicU32 = AtomicU32::new(1);
+
+pub fn max_humanoid_companions() -> u32 {
+    MAX_HUMANOID_COMPANIONS.load(Ordering::Relaxed)
+}
+
+pub fn set_max_humanoid_companions(max: u32) {
+    MAX_HUMANOID_COMPANIONS.store(max, Ordering::Relaxed);
+}
+
+pub fn max_pet_companions() -> u32 {
+    MAX_PET_COMPANIONS.load(Ordering::Relaxed)
+}
+
+pub fn set_max_pet_companions(max: u32) {
+    MAX_PET_COMPANIONS.store(max, Ordering::Relaxed);
+}
+
 pub fn all_cells_reset() -> bool {
     ALL_CELLS_RESET.load(Ordering::Relaxed)
 }

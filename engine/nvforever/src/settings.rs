@@ -1060,6 +1060,115 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    const HUMANOID_COMP_CHOICES: &[(&str, u32)] = &[
+        ("1 (Vanilla)", 1),
+        ("2", 2),
+        ("3", 3),
+        ("4", 4),
+        ("6", 6),
+        ("Unlimited", 0),
+    ];
+    add_choice_list(
+        app,
+        Setting {
+            key: "max-humanoid-companions",
+            group: GROUP_WORLD,
+            label: "Max humanoid companions",
+            note: "Maximum humanoid companions (Boone, Veronica, Cass, Arcade, Lily, Raul, etc.) allowed in your party at once.",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| HUMANOID_COMP_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::max_humanoid_companions();
+                match cur {
+                    0 => "Unlimited".to_string(),
+                    1 => "1 (Vanilla)".to_string(),
+                    n => format!("{n}"),
+                }
+            },
+            pick: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Unlimited") {
+                    0
+                } else {
+                    name.trim().split_whitespace().next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1)
+                };
+                fnv_sim::custom_tweaks::set_max_humanoid_companions(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::max_humanoid_companions();
+                if cur == 0 { "Unlimited".to_string() } else { format!("{cur}") }
+            },
+            load: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Unlimited") {
+                    0
+                } else {
+                    name.trim().split_whitespace().next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1)
+                };
+                fnv_sim::custom_tweaks::set_max_humanoid_companions(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    const PET_COMP_CHOICES: &[(&str, u32)] = &[
+        ("1 (Vanilla)", 1),
+        ("2", 2),
+        ("Unlimited", 0),
+    ];
+    add_choice_list(
+        app,
+        Setting {
+            key: "max-pet-companions",
+            group: GROUP_WORLD,
+            label: "Max pet companions",
+            note: "Maximum non-humanoid/pet companions (ED-E, Rex, etc.) allowed in your party at once.",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| PET_COMP_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::max_pet_companions();
+                match cur {
+                    0 => "Unlimited".to_string(),
+                    1 => "1 (Vanilla)".to_string(),
+                    n => format!("{n}"),
+                }
+            },
+            pick: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Unlimited") {
+                    0
+                } else {
+                    name.trim().split_whitespace().next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1)
+                };
+                fnv_sim::custom_tweaks::set_max_pet_companions(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::max_pet_companions();
+                if cur == 0 { "Unlimited".to_string() } else { format!("{cur}") }
+            },
+            load: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Unlimited") {
+                    0
+                } else {
+                    name.trim().split_whitespace().next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1)
+                };
+                fnv_sim::custom_tweaks::set_max_pet_companions(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
     // ---- Realistic Gunplay (ballistics, spread/bloom, over-penetration) ----
     add_setting(
         app,
