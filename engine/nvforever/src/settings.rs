@@ -1769,6 +1769,12 @@ fn tick_sofia_companion_revive(
     let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) else {
         return;
     };
+    if !st.downed {
+        let (hp, max_hp) = rt.game.health_now_and_full(fnv_sim::FormId::PLAYER_REF);
+        if max_hp <= 0.0 || hp > (max_hp * 0.05).max(5.0) {
+            return;
+        }
+    }
     let dt = real.delta_secs();
     let e_pressed = keys.just_pressed(KeyCode::KeyE);
 

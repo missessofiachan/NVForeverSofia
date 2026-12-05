@@ -53,6 +53,8 @@ static MULTIPLIED_CELLS: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
 static SOFIA_NEXT_TACTIC: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new();
 static SOFIA_SUPPRESSION_MAP: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new();
 static SOFIA_HAS_SUPPRESSION: AtomicBool = AtomicBool::new(false);
+static SOFIA_HAS_FLEE_IMMUNE: AtomicBool = AtomicBool::new(false);
+static SOFIA_HAS_DOOR_HOLDS: AtomicBool = AtomicBool::new(false);
 static SOFIA_LAST_PRUNE_BITS: AtomicU32 = AtomicU32::new(0);
 static SOFIA_REVIVING_COMPANION: AtomicU32 = AtomicU32::new(0);
 static SOFIA_SNIPER_ALERTS: OnceLock<Mutex<Vec<SofiaSniperAlert>>> = OnceLock::new();
@@ -768,12 +770,13 @@ pub fn sofia_set_flee_immune(actor_id: u32, until_clock: f32) {
             g.retain(|_, &mut t| t > until_clock - 30.0);
         }
         g.insert(actor_id, until_clock);
+        SOFIA_HAS_FLEE_IMMUNE.store(true, Ordering::Relaxed);
     }
 }
 
 /// Whether `actor_id` is currently in a cornered "Last Stand" (flee-immune).
 pub fn sofia_is_flee_immune(actor_id: u32, clock: f32) -> bool {
-    if !sofia_smart_retreat() {
+    if !sofia_smart_retreat() || !SOFIA_HAS_FLEE_IMMUNE.load(Ordering::Relaxed) {
         return false;
     }
     SOFIA_FLEE_IMMUNE
@@ -820,6 +823,7 @@ pub fn sofia_door_hold_pos(actor_id: u32, hold_pos: [f32; 3], clock: f32) -> Opt
         }
         None => {
             g.insert(actor_id, (hold_pos, clock));
+            SOFIA_HAS_DOOR_HOLDS.store(true, Ordering::Relaxed);
             Some(hold_pos)
         }
     }
@@ -827,9 +831,15 @@ pub fn sofia_door_hold_pos(actor_id: u32, hold_pos: [f32; 3], clock: f32) -> Opt
 
 /// Clear an active doorway hold when a teammate has stacked up or the target is visible.
 pub fn sofia_clear_door_hold(actor_id: u32) {
+    if !SOFIA_HAS_DOOR_HOLDS.load(Ordering::Relaxed) {
+        return;
+    }
     if let Some(m) = SOFIA_DOOR_HOLDS.get() {
         if let Ok(mut g) = m.lock() {
             g.remove(&actor_id);
+            if g.is_empty() {
+                SOFIA_HAS_DOOR_HOLDS.store(false, Ordering::Relaxed);
+            }
         }
     }
 }

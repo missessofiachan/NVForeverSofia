@@ -2389,6 +2389,8 @@ pub(crate) fn fight(
                 if let Some(cv) = t.cover.as_mut() {
                     let near = |p: [f32; 3]| (p[0] - feet[0]).hypot(p[1] - feet[1]) < tactics::AT_POST;
                     let (wait, wait_fire, fire_t) = style.map_or(((2.0, 4.0), (1.0, 2.0), (2.0, 4.0)), |s| (s.wait_timer, s.wait_to_fire_timer, s.fire_timer));
+                    let supp = fnv_sim::custom_tweaks::sofia_tick_suppression(id, dt);
+                    let flanked_close = sees_now && (tfeet[0] - feet[0]).hypot(tfeet[1] - feet[1]) < 160.0;
                     match cv.phase {
                         Phase::Going => {
                             if near(cv.behind) {
@@ -2401,8 +2403,7 @@ pub(crate) fn fight(
                             if !shooters.is_empty() {
                                 fnv_sim::custom_tweaks::sofia_add_suppression(id, 25.0 * dt);
                             }
-                            let supp = fnv_sim::custom_tweaks::sofia_tick_suppression(id, dt);
-                            if clock >= until && supp < 50.0 {
+                            if flanked_close || (clock >= until && supp < 50.0) {
                                 cv.phase = Phase::WaitToFire { until: timer(&mut f.rng, wait_fire) };
                                 battle.peeks += 1;
                                 log_room(phys.as_deref_mut(), name, "hid", feet, cv.behind);
@@ -2416,8 +2417,11 @@ pub(crate) fn fight(
                             }
                         }
                         Phase::Firing { until } => {
-                            if clock >= until {
+                            if clock >= until || supp >= 70.0 {
                                 cv.phase = Phase::Hiding { until: timer(&mut f.rng, wait) };
+                                if supp >= 70.0 {
+                                    g.awareness.crouching.insert(me);
+                                }
                             }
                         }
                     }
