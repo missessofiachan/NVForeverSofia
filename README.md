@@ -172,6 +172,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Armor & body over-penetration** (`sofia-overpenetration`, `overpen-max-targets`): Kinetic/DT/body-resistance pass-through with damage & velocity decay, exit deflection, Hollow Point non-penetration, and double-hit prevention.
 
 ### Gameplay → Sofia Stealth
+- **Stealth difficulty** (`sofia-stealth-difficulty`): Scales how far NPCs can see and hear you and how fast they spot you — `Vanilla` (default, `1.0x`), `Forgiving` (`0.75x` sight/hearing, `0.7x` spot speed), `Tactical` (`1.25x` / `1.35x`), or `Hardcore` (`1.5x` / `1.75x`).
 - **Detection indicators above heads** (`sofia-stealth-indicators`, `sofia-stealth-indicator-range`): Overhead filling suspicion bars and `?` / `!` icons above visible NPCs, with configurable range (`Perception` or fixed distance).
 - **Directional detection ring** (`sofia-stealth-dir-ring`): Ubisoft-style directional detection ring around the crosshair pointing toward NPCs spotting you (shifting white → amber → red).
 - **Impact / distraction lures** (`sofia-stealth-lures`): Shooting walls or surfaces draws the nearest unaware guard toward the impact point (radius scaled by weapon/projectile energy) instead of your position.

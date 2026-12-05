@@ -1257,16 +1257,21 @@ fn measure(
             } else {
                 (in_view(d.view, d.forward, target), light[j])
             };
+            let (diff_sight, diff_hear, diff_spot) = if !by_player && j == 0 {
+                fnv_sim::sofia_stealth::stealth_difficulty_mults()
+            } else {
+                (1.0, 1.0, 1.0)
+            };
             let sit = Situation {
-                distance: dist as f64,
+                distance: (dist as f64) / f64::from(diff_sight),
                 exterior,
                 line_of_sight: eye_sight[k],
                 in_view: pair_in_view,
-                light: pair_light,
+                light: pair_light * f64::from(diff_spot),
                 moving: t.moving,
                 running: t.running,
                 sneaking: t.sneaking,
-                action_sound: shots.get(&t.id).copied().unwrap_or(0.0),
+                action_sound: shots.get(&t.id).copied().unwrap_or(0.0) * f64::from(diff_hear),
                 sound_cover: if j == 0 { player_cover } else { 0.0 },
                 detector_alert: alert,
                 detector_asleep: !by_player && g.asleep(FormId(d.id)),
@@ -1320,11 +1325,13 @@ fn measure(
         }
         let evs: Vec<DetectionEvent> = g.take_detection_events().into_iter().filter(|ev| !((unseen() || g.toggles.detection_off) && ev.owner == FormId::PLAYER_REF)).collect();
         // Actors hear events; the player (first) does not take part.
+        let (_, diff_hear_ev, _) = fnv_sim::sofia_stealth::stealth_difficulty_mults();
         let mut hearers: Vec<(usize, usize, f32)> = Vec::new();
         for (e, ev) in evs.iter().enumerate() {
+            let ev_reach = if ev.owner == FormId::PLAYER_REF { reach * diff_hear_ev } else { reach };
             for (i, d) in people.iter().enumerate().skip(1) {
                 let dist = distance(d.feet, ev.at);
-                if FormId(d.id) != ev.owner && dist <= reach {
+                if FormId(d.id) != ev.owner && dist <= ev_reach {
                     hearers.push((e, i, dist));
                 }
             }
@@ -1334,15 +1341,16 @@ fn measure(
         events += evs.len();
         for (&(e, i, dist), clear) in hearers.iter().zip(heard_sight) {
             let (ev, d) = (evs[e], &people[i]);
+            let hm = if ev.owner == FormId::PLAYER_REF { f64::from(diff_hear_ev) } else { 1.0 };
             {
                 let sit = Situation {
-                    distance: dist as f64,
+                    distance: (dist as f64) / hm,
                     exterior,
                     line_of_sight: clear,
                     // An event is heard, not seen [hypothesis].
                     in_view: false,
                     sneaking: ev.owner == FormId::PLAYER_REF && people[0].sneaking,
-                    action_sound: ev.level,
+                    action_sound: ev.level * hm,
                     detector_alert: g.awareness.state(FormId(d.id)).in_combat(),
                     detector_asleep: g.asleep(FormId(d.id)),
                     ..Default::default()

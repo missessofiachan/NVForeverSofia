@@ -22,6 +22,24 @@ static STEALTH_INDICATORS: AtomicBool = AtomicBool::new(false);
 static STEALTH_DIR_RING: AtomicBool = AtomicBool::new(false);
 static STEALTH_INDICATOR_RANGE: AtomicU32 = AtomicU32::new(2500);
 static STEALTH_LURES: AtomicBool = AtomicBool::new(false);
+/// 0 = Vanilla (default), 1 = Forgiving, 2 = Tactical, 3 = Hardcore.
+static STEALTH_DIFFICULTY: AtomicU32 = AtomicU32::new(0);
+
+pub fn stealth_difficulty() -> u32 {
+    STEALTH_DIFFICULTY.load(Ordering::Relaxed).min(3)
+}
+pub fn set_stealth_difficulty(level: u32) {
+    STEALTH_DIFFICULTY.store(level.min(3), Ordering::Relaxed);
+}
+/// Returns `(sight_dist_mult, hear_dist_mult, spot_speed_mult)` for the current stealth difficulty.
+pub fn stealth_difficulty_mults() -> (f32, f32, f32) {
+    match stealth_difficulty() {
+        1 => (0.75, 0.75, 0.70), // Forgiving
+        2 => (1.25, 1.25, 1.35), // Tactical
+        3 => (1.50, 1.50, 1.75), // Hardcore
+        _ => (1.00, 1.00, 1.00), // Vanilla (default)
+    }
+}
 
 pub fn stealth_vision() -> bool {
     STEALTH_VISION.load(Ordering::Relaxed)

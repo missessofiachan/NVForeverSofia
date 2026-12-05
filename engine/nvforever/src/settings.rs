@@ -1452,6 +1452,61 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-difficulty",
+            group: GROUP_WORLD,
+            label: "Stealth difficulty",
+            note: "Scales how far NPCs can see and hear you and how fast they spot you (Vanilla = 1.0x default, Forgiving = 0.75x/0.7x, Tactical = 1.25x/1.35x, Hardcore = 1.5x/1.75x).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| vec![
+                "Vanilla".to_string(),
+                "Forgiving".to_string(),
+                "Tactical".to_string(),
+                "Hardcore".to_string(),
+            ],
+            chosen: |_| match fnv_sim::sofia_stealth::stealth_difficulty() {
+                1 => "Forgiving".to_string(),
+                2 => "Tactical".to_string(),
+                3 => "Hardcore".to_string(),
+                _ => "Vanilla".to_string(),
+            },
+            pick: |_, name| {
+                let v = match name.trim() {
+                    "Forgiving" => 1,
+                    "Tactical" => 2,
+                    "Hardcore" => 3,
+                    _ => 0,
+                };
+                fnv_sim::sofia_stealth::set_stealth_difficulty(v);
+                true
+            },
+            save: |_| match fnv_sim::sofia_stealth::stealth_difficulty() {
+                1 => "Forgiving".to_string(),
+                2 => "Tactical".to_string(),
+                3 => "Hardcore".to_string(),
+                _ => "Vanilla".to_string(),
+            },
+            load: |_, name| {
+                let v = match name.trim() {
+                    "Forgiving" => 1,
+                    "Tactical" => 2,
+                    "Hardcore" => 3,
+                    _ => 0,
+                };
+                fnv_sim::sofia_stealth::set_stealth_difficulty(v);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
     add_setting(
         app,
         Setting {
