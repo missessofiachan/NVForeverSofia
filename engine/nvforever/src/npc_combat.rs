@@ -1688,6 +1688,9 @@ pub(crate) fn fight(
     let sofia_player_vel = player_feet.map_or([0.0, 0.0], |pf| fnv_sim::custom_tweaks::sofia_update_player_motion(pf, clock));
     let sofia_camp_secs = player_feet.map_or(0.0, |pf| fnv_sim::custom_tweaks::sofia_update_camp_watch(pf, clock));
     fnv_sim::custom_tweaks::sofia_tick_sniper_alerts(dt);
+    fnv_sim::custom_tweaks::sofia_prune_stale(clock);
+    let sofia_playstyle = fnv_sim::custom_tweaks::sofia_playstyle_scores();
+    let sofia_reviving_id = fnv_sim::custom_tweaks::sofia_reviving_companion();
     actor_vels.insert(FormId::PLAYER_REF.0, sofia_player_vel);
     let mut sofia_heavy_used: usize = 0;
     let space = location.as_deref().map(|l| l.interior.map_or(Space::World(l.world), Space::Interior));
@@ -1729,7 +1732,8 @@ pub(crate) fn fight(
             let me = FormId(id);
             let Some(&(feet, eyes, scale)) = places.get(&id) else { continue };
             // ToggleActorsAI or SetActorsAI 0: it does not fight.
-            if g.ai_off(me) {
+            // Also keep a companion focused on reviving the downed player.
+            if g.ai_off(me) || (sofia_reviving_id != 0 && id == sofia_reviving_id) {
                 continue;
             }
             // A weapon use being carried out fires instead (`use_weapon`), while the
@@ -2427,7 +2431,7 @@ pub(crate) fn fight(
                     // A launcher keeps clear of its own blast (§16); a short-reach gun ends
                     // its step back short of where it stops closing in (#2351).
                     let (mut within, mut until) = tactics::back_off_band(gun.map_or(0.0, |r| r.clearance()), gun.map(|_| want.0), min_range);
-                    let playstyle = fnv_sim::custom_tweaks::sofia_playstyle_scores();
+                    let playstyle = sofia_playstyle;
                     if playstyle.rusher > 0.35 {
                         within *= 1.45;
                         until *= 1.45;
@@ -2523,7 +2527,7 @@ pub(crate) fn fight(
                         let n = mates.iter().filter_map(|m| places.get(m)).count().max(1) as f32;
                         let centre = mates.iter().filter_map(|m| places.get(m)).fold([0.0f32; 3], |a, p| [a[0] + p.0[0] / n, a[1] + p.0[1] / n, a[2] + p.0[2] / n]);
                         let radius = away.min(want.0);
-                        let playstyle = fnv_sim::custom_tweaks::sofia_playstyle_scores();
+                        let playstyle = sofia_playstyle;
                         let spread_mult = if playstyle.sniper > 0.35 || playstyle.explosive > 0.35 { 1.35 } else { 1.0 };
                         let base_turn = tactics::flank_turn(index) * spread_mult;
                         let at = if fnv_sim::custom_tweaks::sofia_occluded_flank() {
@@ -3349,6 +3353,34 @@ pub(crate) fn fight(
                                     clock,
                                 );
                                 let cone = (spread::cone_deg(actor_spread, 0.0, ws, &[]) + settling(fighter.firing_for) + supp_bloom + human_bloom).max(0.05);
+                                // Friendly-fire line-of-fire check: hold shot if an ally stands
+                                // directly between the shooter and its target.
+                                let ally_in_lof = shot_distance > 80.0 && places.iter().any(|(&oid, &(ofeet, oeyes, _))| {
+                                    if oid == id || oid == target.0 {
+                                        return false;
+                                    }
+                                    let other = FormId(oid);
+                                    if !g.comrades(me, other) {
+                                        return false;
+                                    }
+                                    let mid = [
+                                        0.5 * (ofeet[0] + oeyes[0]),
+                                        0.5 * (ofeet[1] + oeyes[1]),
+                                        0.5 * (ofeet[2] + oeyes[2]),
+                                    ];
+                                    let rel = vec::sub(mid, origin);
+                                    let along = rel[0] * aim[0] + rel[1] * aim[1] + rel[2] * aim[2];
+                                    if along <= 40.0 || along >= shot_distance - 30.0 {
+                                        return false;
+                                    }
+                                    let perp_sq = (rel[0] - aim[0] * along).powi(2)
+                                        + (rel[1] - aim[1] * along).powi(2)
+                                        + (rel[2] - aim[2] * along).powi(2);
+                                    perp_sq < 28.0 * 28.0
+                                });
+                                if ally_in_lof {
+                                    continue;
+                                }
                                 fire.write(ActorFire { shooter: me, weapon: *w, origin, aim, cone, muzzle, harmless: false, sure: None });
                                 anims.write(PlayAttack { actor: id, weapon: Some(*w), melee: false, sights: fighter.sights, kind: Move::Attack, power: None, swing: None });
                                 f.stats.shots += 1;

@@ -52,6 +52,9 @@ static SOFIA_PIP_LIGHT_ON: AtomicBool = AtomicBool::new(false);
 static MULTIPLIED_CELLS: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
 static SOFIA_NEXT_TACTIC: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new();
 static SOFIA_SUPPRESSION_MAP: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new();
+static SOFIA_HAS_SUPPRESSION: AtomicBool = AtomicBool::new(false);
+static SOFIA_LAST_PRUNE_BITS: AtomicU32 = AtomicU32::new(0);
+static SOFIA_REVIVING_COMPANION: AtomicU32 = AtomicU32::new(0);
 static SOFIA_SNIPER_ALERTS: OnceLock<Mutex<Vec<SofiaSniperAlert>>> = OnceLock::new();
 static SOFIA_PLAYSTYLE: OnceLock<Mutex<SofiaPlaystyle>> = OnceLock::new();
 static SOFIA_NPC_MOVED_AT: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new();
@@ -311,12 +314,13 @@ pub fn sofia_add_suppression(actor_id: u32, amount: f32) {
     if let Ok(mut guard) = map.lock() {
         let entry = guard.entry(actor_id).or_insert(0.0);
         *entry = (*entry + amount).min(100.0);
+        SOFIA_HAS_SUPPRESSION.store(true, Ordering::Relaxed);
     }
 }
 
 /// Decay `actor_id`'s suppression by `dt` seconds and return its current level (0..=100).
 pub fn sofia_tick_suppression(actor_id: u32, dt: f32) -> f32 {
-    if !sofia_suppression() {
+    if !sofia_suppression() || !SOFIA_HAS_SUPPRESSION.load(Ordering::Relaxed) {
         return 0.0;
     }
     let Some(map) = SOFIA_SUPPRESSION_MAP.get() else {
@@ -328,6 +332,9 @@ pub fn sofia_tick_suppression(actor_id: u32, dt: f32) -> f32 {
             let cur = *val;
             if cur <= 0.0 {
                 guard.remove(&actor_id);
+                if guard.is_empty() {
+                    SOFIA_HAS_SUPPRESSION.store(false, Ordering::Relaxed);
+                }
             }
             return cur;
         }
@@ -337,7 +344,7 @@ pub fn sofia_tick_suppression(actor_id: u32, dt: f32) -> f32 {
 
 /// Read `actor_id`'s current suppression level (0..=100).
 pub fn sofia_suppression_of(actor_id: u32) -> f32 {
-    if !sofia_suppression() {
+    if !sofia_suppression() || !SOFIA_HAS_SUPPRESSION.load(Ordering::Relaxed) {
         return 0.0;
     }
     SOFIA_SUPPRESSION_MAP
@@ -345,6 +352,55 @@ pub fn sofia_suppression_of(actor_id: u32) -> f32 {
         .and_then(|m| m.lock().ok())
         .and_then(|g| g.get(&actor_id).copied())
         .unwrap_or(0.0)
+}
+
+/// Periodically prune expired per-NPC entries from the global Sofia AI tables
+/// (runs at most once every 30s of game clock).
+pub fn sofia_prune_stale(clock: f32) {
+    let last = f32::from_bits(SOFIA_LAST_PRUNE_BITS.load(Ordering::Relaxed));
+    if (clock - last).abs() < 30.0 {
+        return;
+    }
+    SOFIA_LAST_PRUNE_BITS.store(clock.to_bits(), Ordering::Relaxed);
+    if let Some(m) = SOFIA_NEXT_TACTIC.get() {
+        if let Ok(mut g) = m.lock() {
+            g.retain(|_, &mut next| next > clock);
+        }
+    }
+    if let Some(m) = SOFIA_NPC_MOVED_AT.get() {
+        if let Ok(mut g) = m.lock() {
+            g.retain(|_, &mut t| (clock - t) < 60.0);
+        }
+    }
+    if let Some(m) = SOFIA_FLUSH_CD.get() {
+        if let Ok(mut g) = m.lock() {
+            g.1.retain(|_, &mut next| next > clock);
+        }
+    }
+    if let Some(m) = SOFIA_LAST_SEEN.get() {
+        if let Ok(mut g) = m.lock() {
+            g.retain(|_, &mut (_, _, t)| (clock - t) < 60.0);
+        }
+    }
+    if let Some(m) = SOFIA_FLEE_IMMUNE.get() {
+        if let Ok(mut g) = m.lock() {
+            g.retain(|_, &mut until| until > clock);
+        }
+    }
+    if let Some(m) = SOFIA_DOOR_HOLDS.get() {
+        if let Ok(mut g) = m.lock() {
+            g.retain(|_, &mut (_, until)| until > clock);
+        }
+    }
+}
+
+/// Track the FormId of the companion currently reviving the downed player (0 = none).
+pub fn sofia_set_reviving_companion(actor_id: u32) {
+    SOFIA_REVIVING_COMPANION.store(actor_id, Ordering::Relaxed);
+}
+
+pub fn sofia_reviving_companion() -> u32 {
+    SOFIA_REVIVING_COMPANION.load(Ordering::Relaxed)
 }
 
 /// Sofia AI Suite — Unseen-Sniper Scatter toggle.

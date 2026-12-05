@@ -6642,8 +6642,22 @@ fn fly(
                         let from = if f.p.hitscan { f.origin } else { before };
                         let d = vec::sub(point, from);
                         let dir = if vec::len(d) > 1e-3 { vec::scale(d, 1.0 / vec::len(d)) } else { [0.0; 3] };
-                        if actor.is_none() && f.by.actor == FormId::PLAYER_REF && fnv_sim::sofia_stealth::stealth_lures() {
-                            fnv_sim::sofia_stealth::record_impact_lure(point, 650.0);
+                        if actor.is_none() && f.by.actor == FormId::PLAYER_REF {
+                            if fnv_sim::sofia_stealth::stealth_lures() {
+                                let lure_radius = if f.p.explosion.is_some() {
+                                    1400.0
+                                } else {
+                                    (500.0 + snap_damage.max(0.0) * 6.0).clamp(500.0, 1100.0)
+                                };
+                                fnv_sim::sofia_stealth::record_impact_lure(point, lure_radius);
+                            }
+                            if fnv_sim::custom_tweaks::sofia_suppression() {
+                                for (near_aid, _) in world.actors_near(point, 180.0) {
+                                    if near_aid != PLAYER {
+                                        fnv_sim::custom_tweaks::sofia_add_suppression(near_aid as u32, 22.0);
+                                    }
+                                }
+                            }
                         }
                         let since = c.time - f.p.age;
                         c.pending.push(Pending { due: c.time + delay, actor, part, object, point, dir, normal, material, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult, damage_scale: f.overpen_damage_scale });

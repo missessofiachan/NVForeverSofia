@@ -765,11 +765,18 @@ fn draw(
             *s = (p + d) / size;
         }
     }
-    let same = want.len() == last.len() && want.iter().zip(last.iter()).all(|(a, b)| a.0 == b.0);
+    let same = want.len() == last.len()
+        && want.iter().zip(last.iter()).all(|((a, _), (b, _))| {
+            a.kind == b.kind
+                && a.label == b.label
+                && a.distance == b.distance
+                && a.focus == b.focus
+                && (a.fade.0 - b.fade.0).abs() < 0.04
+        });
     if same {
-        // Only moved: place the roots again.
-        for ((_, s), (_, e)) in want.iter().zip(last.iter()) {
-            commands.entity(*e).insert(root_node(*s, size));
+        // Only moved or scaled: update root position and scale in-place without respawning glyphs.
+        for ((shown, s), (_, e)) in want.iter().zip(last.iter()) {
+            commands.entity(*e).insert((root_node(*s, size), UiTransform::from_scale(Vec2::splat(shown.fade.1))));
         }
         return;
     }

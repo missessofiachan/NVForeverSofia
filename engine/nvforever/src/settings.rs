@@ -1753,7 +1753,14 @@ fn tick_sofia_companion_revive(
         if st.downed {
             st.downed = false;
             st.rescuer = None;
-            if let Some(s) = screen.as_deref_mut() {
+            fnv_sim::custom_tweaks::sofia_set_reviving_companion(0);
+            fnv_sim::custom_tweaks::sofia_set_reviving_companion(if st.downed {
+        st.rescuer.map_or(0, |f| f.0)
+    } else {
+        0
+    });
+
+    if let Some(s) = screen.as_deref_mut() {
                 s.0 = None;
             }
         }
@@ -1861,6 +1868,12 @@ fn tick_sofia_companion_revive(
         }
 
         Action::Show(nvf_play::coop_downed::Downed::Reviving { by: comp_name })
+    });
+
+    fnv_sim::custom_tweaks::sofia_set_reviving_companion(if st.downed {
+        st.rescuer.map_or(0, |f| f.0)
+    } else {
+        0
     });
 
     if let Some(s) = screen.as_deref_mut() {
