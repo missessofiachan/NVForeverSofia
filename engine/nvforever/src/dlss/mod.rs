@@ -171,6 +171,8 @@ use crate::upscaler::{DlssModel, DlssState, UpscaleQuality, Unavailable, Upscale
 
 #[cfg(windows)]
 mod evaluate;
+#[cfg(target_os = "linux")]
+mod linux_ngx;
 #[cfg(windows)]
 mod ffi;
 // The download, the signature checks and the folder rule live in `nvf-dlss-files`, shared with
@@ -634,7 +636,9 @@ impl Plugin for DlssInitPlugin {
     fn cleanup(&self, app: &mut App) {
         #[cfg(windows)]
         win::after_device(app);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        linux_ngx::after_device(app);
+        #[cfg(not(any(windows, target_os = "linux")))]
         let _ = app;
     }
 }
@@ -644,10 +648,15 @@ fn start(app: &mut App) {
     win::start(app);
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn start(app: &mut App) {
+    linux_ngx::start(app);
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn start(_app: &mut App) {
     set_loader_state(DlssState::Unavailable(Unavailable::NotWindows));
-    note(Level::INFO, "inactive: Windows only (Streamline's libraries are Windows DLLs)");
+    note(Level::INFO, "inactive: Windows/Linux only");
 }
 
 /// What the loader ended in (set at start and once the device exists).
@@ -720,7 +729,11 @@ pub fn bundle_present() -> bool {
         let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
         resolve_folder(std::env::var_os(ENV_DIR).as_deref(), exe_dir.as_deref()).is_ok_and(|(folder, _)| missing_files(&folder).is_empty())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_ngx::bundle_present()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         false
     }
@@ -854,7 +867,15 @@ fn evaluate(ctx: &mut RenderContext, frame: &Frame) -> Outcome {
     win::evaluate(ctx, frame)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn evaluate(ctx: &mut RenderContext, frame: &Frame) -> Outcome {
+    if !ready() {
+        return Outcome::Fallback;
+    }
+    linux_ngx::evaluate(ctx, frame)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn evaluate(_ctx: &mut RenderContext, _frame: &Frame) -> Outcome {
     Outcome::Fallback
 }
@@ -868,9 +889,17 @@ fn query_optimal(key: sizing::Key) -> Result<sizing::Optimal, String> {
     win::optimal_settings(key)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn query_optimal(key: sizing::Key) -> Result<sizing::Optimal, String> {
+    if !ready() {
+        return Err("DLSS is not active".to_string());
+    }
+    linux_ngx::optimal_settings(key).ok_or_else(|| "DLSS sizing unavailable".to_string())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn query_optimal(_key: sizing::Key) -> Result<sizing::Optimal, String> {
-    Err("DLSS is Windows only".to_string())
+    Err("DLSS is Windows/Linux only".to_string())
 }
 
 /// DLSS's own render systems: the options before the frame is recorded ([`configure`]) and the
@@ -956,7 +985,9 @@ pub(crate) fn configure(views: Query<(&ExtractedView, &PreparedUpscale)>, sizes:
     let Some(optimal) = sizes.cached(key) else { return };
     #[cfg(windows)]
     win::configure(key, main.model, optimal);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    linux_ngx::configure(key, main.model, optimal);
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = (optimal, main.model);
 }
 
@@ -980,7 +1011,12 @@ fn release() {
     win::release();
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn release() {
+    linux_ngx::release();
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn release() {}
 
 /// DLSS's own pass for a view DLSS draws: the common corrected depth, the evaluate, the
@@ -1092,6 +1128,8 @@ pub fn shutdown() {
     STREAMLINE_DEVICE.store(false, Ordering::Relaxed);
     #[cfg(windows)]
     win::shutdown();
+    #[cfg(target_os = "linux")]
+    linux_ngx::shutdown();
     drain_log();
 }
 
