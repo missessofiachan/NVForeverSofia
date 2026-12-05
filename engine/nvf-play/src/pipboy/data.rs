@@ -2485,7 +2485,18 @@ fn map_for(st: &mut DataState, game: &Game, world: u32) -> Option<WorldMap> {
         let w = game.world.as_ref()?;
         e.insert(read::world_map(w.lo, w.schema, world));
     }
-    st.maps.get(&world).cloned().flatten()
+    let mut map = st.maps.get(&world).cloned().flatten()?;
+    // Apply runtime SetWorldspaceMapBounds overrides (e.g. Nova Arizona, TTW FO3 Anniversary DC).
+    if let Some([nw_x, nw_y, se_x, se_y]) = game
+        .script
+        .as_ref()
+        .and_then(|s| s.rt.as_ref())
+        .and_then(|rt| rt.game.world_map_bounds(FormId(map.root)))
+    {
+        map.nw = [nw_x, nw_y];
+        map.se = [se_x, se_y];
+    }
+    Some(map)
 }
 
 /// Gather what the page shows.
