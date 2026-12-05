@@ -480,7 +480,7 @@ type TagParams<'w> = (Res<'w, NameTags>, Res<'w, HiddenTags>);
 fn draw(
     mut commands: Commands,
     (tags, hidden): TagParams,
-    pings: Res<Pings>,
+    (pings, objectives): (Res<Pings>, Option<Res<crate::compass::ObjectiveWorldTargets>>),
     mates: Res<SocialMates>,
     heads: Res<crate::emotes::MateHeads>,
     loc: Option<Res<Location>>,
@@ -531,6 +531,34 @@ fn draw(
             let s = Vec2::new(s.x.clamp(EDGE.x, 1.0 - EDGE.x), s.y.clamp(EDGE.y, 1.0 - EDGE.y));
             let feet = (space::to_bevy(at).distance(eye) / UNITS_PER_FOOT).round() as i64;
             want.push((Shown { kind: MarkKind::Ping, label: p.label.clone(), distance: Some(trf("{feet} ft", &[("feet", &feet)])), focus: focus(s), fade: (1.0, 1.0) }, s));
+        }
+        if fnv_sim::custom_tweaks::objective_markers() {
+            if let Some(objs) = objectives.as_deref() {
+                let show_dist = fnv_sim::custom_tweaks::objective_marker_distance();
+                let fade_far = fnv_sim::custom_tweaks::objective_marker_fade() as f32;
+                for &(pos, body) in &objs.0 {
+                    let at = body
+                        .and_then(|id| sim.as_deref().and_then(|s| s.world.peek(fnv_sim::FormId(id))))
+                        .map(|r| [r.pos[0], r.pos[1], r.pos[2] + PING_ACTOR_HEIGHT])
+                        .unwrap_or([pos[0], pos[1], pos[2] + 64.0]);
+                    let dist = space::to_bevy(at).distance(eye);
+                    let fade = if fade_far > 0.0 {
+                        let Some(f) = tag_fade(dist, fade_far * 0.4, fade_far) else { continue };
+                        f
+                    } else {
+                        (1.0, 1.0)
+                    };
+                    let Some((s, true)) = on_screen(cam, ct, size, at) else { continue };
+                    if !(0.0..=1.0).contains(&s.x) || !(0.0..=1.0).contains(&s.y) {
+                        continue;
+                    }
+                    let distance = show_dist.then(|| {
+                        let feet = (dist / UNITS_PER_FOOT).round() as i64;
+                        trf("{feet} ft", &[("feet", &feet)])
+                    });
+                    want.push((Shown { kind: MarkKind::Ping, label: String::new(), distance, focus: focus(s), fade }, s));
+                }
+            }
         }
     }
     let bc = crate::interface::bc_supported(formats.as_deref());

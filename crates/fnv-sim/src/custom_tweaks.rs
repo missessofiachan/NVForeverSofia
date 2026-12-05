@@ -786,6 +786,26 @@ pub fn set_objective_markers(on: bool) {
     SOFIA_OBJECTIVE_MARKERS.store(on, Ordering::Relaxed);
 }
 
+static SOFIA_OBJECTIVE_MARKER_DISTANCE: AtomicBool = AtomicBool::new(true);
+/// Max fade distance for objective markers in game units (`0` = Unlimited).
+static SOFIA_OBJECTIVE_MARKER_FADE: AtomicU32 = AtomicU32::new(0);
+
+pub fn objective_marker_distance() -> bool {
+    SOFIA_OBJECTIVE_MARKER_DISTANCE.load(Ordering::Relaxed)
+}
+
+pub fn set_objective_marker_distance(on: bool) {
+    SOFIA_OBJECTIVE_MARKER_DISTANCE.store(on, Ordering::Relaxed);
+}
+
+pub fn objective_marker_fade() -> u32 {
+    SOFIA_OBJECTIVE_MARKER_FADE.load(Ordering::Relaxed)
+}
+
+pub fn set_objective_marker_fade(dist: u32) {
+    SOFIA_OBJECTIVE_MARKER_FADE.store(dist, Ordering::Relaxed);
+}
+
 /// 0 = Very Easy, 1 = Easy, 2 = Normal, 3 = Hard, 4 = Very Hard.
 pub fn ai_skill_difficulty() -> u32 {
     SOFIA_AI_SKILL_DIFFICULTY.load(Ordering::Relaxed).min(4)

@@ -229,6 +229,11 @@ pub struct CompassRise(pub Vec<i8>);
 #[derive(Resource, Default, Debug, Clone)]
 pub struct CompassNear(pub Vec<Near>);
 
+/// 3D world-space active-quest targets in the current cell/worldspace, used by
+/// `world_marks` when `objective-markers` is enabled.
+#[derive(Resource, Default, Debug, Clone)]
+pub struct ObjectiveWorldTargets(pub Vec<([f32; 3], Option<u32>)>);
+
 /// The marks of `near` on the compass for a player at `here` facing `heading`
 /// (degrees), each actor at its body's feet in `bodies` when it has one, sorted by kind
 /// then place [design]. A quest target outside the visible band stays on the compass,
@@ -319,6 +324,7 @@ impl Plugin for CompassPlugin {
             .init_resource::<CompassAlpha>()
             .init_resource::<CompassRise>()
             .init_resource::<CompassNear>()
+            .init_resource::<ObjectiveWorldTargets>()
             .add_systems(Update, place.after(PlaySet::Physics).before(PlaySet::Activation))
             .add_systems(Update, (discover, crate::challenges::notices, crate::game_start::notice, gather, draw).chain().in_set(PlaySet::Ui).after(crate::hud::HudSet))
             .add_systems(Update, crate::pipboy::data::refresh_quest_targets.in_set(PlaySet::Ui));
@@ -472,7 +478,7 @@ fn gather(
     mut script: Option<ResMut<ScriptState>>,
     mut sim: ResMut<SimState>,
     mut poll: Local<f32>,
-    mut near: ResMut<CompassNear>,
+    (mut near, mut objectives): (ResMut<CompassNear>, ResMut<ObjectiveWorldTargets>),
     mut logged: Local<[usize; 6]>,
     mut graph: Local<Option<DoorGraph>>,
     mut logged_quest: Local<Option<(usize, usize)>>,
@@ -507,6 +513,7 @@ fn gather(
     let bodies: std::collections::HashMap<u32, [f32; 3]> = phys.npcs.iter().map(|(&id, b)| (id, b.ch.feet)).collect();
     // Every mark in range, and the kinds of those in the compass's window now (the log).
     let mut found_near: Vec<Near> = Vec::new();
+    let mut found_objectives: Vec<([f32; 3], Option<u32>)> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut perception = 5.0;
     // Actors in range and in the window left off because they sneak.
@@ -684,6 +691,7 @@ fn gather(
             let body = (itself && bodies.contains_key(&c.target.0)).then_some(c.target.0);
             let rise = if quest_height { rise_of(pos[2] - feet[2]) } else { 0 };
             found_near.push(Near { mark: Mark::Quest, at: [pos[0], pos[1]], body, rise });
+            found_objectives.push((pos, body));
         }
     }
     // The player's custom map marker, in the player's own place (module notes).
@@ -711,6 +719,7 @@ fn gather(
         *logged = counts;
     }
     near.0 = found_near;
+    objectives.0 = found_objectives;
 }
 
 /// Where the marks stand this frame (see the module notes): from the last look's

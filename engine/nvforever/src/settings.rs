@@ -956,11 +956,77 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             key: "objective-markers",
             group: GROUP_WORLD,
             label: "Objective markers",
-            note: "On: shows markers over visible active-quest targets in the current place.",
+            note: "On: shows in-world markers over visible active-quest targets in the current place.",
             switches: "",
             get: |_| fnv_sim::custom_tweaks::objective_markers(),
             set: |_, on| fnv_sim::custom_tweaks::set_objective_markers(on),
             slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "objective-marker-distance",
+            group: GROUP_WORLD,
+            label: "Objective marker distance",
+            note: "On: displays your distance from each active-quest objective marker.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::objective_marker_distance(),
+            set: |_, on| fnv_sim::custom_tweaks::set_objective_marker_distance(on),
+            slider: None,
+        },
+    );
+
+    const OBJ_FADE_CHOICES: &[(&str, u32)] = &[
+        ("Unlimited", 0),
+        ("1500", 1500),
+        ("3000", 3000),
+        ("5000", 5000),
+        ("8000", 8000),
+        ("12000", 12000),
+    ];
+    add_choice_list(
+        app,
+        Setting {
+            key: "objective-marker-fade",
+            group: GROUP_WORLD,
+            label: "Objective marker fade distance",
+            note: "Max distance (in game units) before objective markers fade out (Unlimited = always visible).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| OBJ_FADE_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::objective_marker_fade();
+                if cur == 0 { "Unlimited".to_string() } else { format!("{cur}") }
+            },
+            pick: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Unlimited") {
+                    0
+                } else {
+                    name.trim().parse::<u32>().unwrap_or(0)
+                };
+                fnv_sim::custom_tweaks::set_objective_marker_fade(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::objective_marker_fade();
+                if cur == 0 { "Unlimited".to_string() } else { format!("{cur}") }
+            },
+            load: |_, name| {
+                let val = if name.trim().eq_ignore_ascii_case("Unlimited") {
+                    0
+                } else {
+                    name.trim().parse::<u32>().unwrap_or(0)
+                };
+                fnv_sim::custom_tweaks::set_objective_marker_fade(val);
+                true
+            },
+            ask_keep: false,
         },
     );
 }
