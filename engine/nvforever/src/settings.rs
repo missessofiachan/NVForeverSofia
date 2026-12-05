@@ -1452,6 +1452,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-bush-conceal",
+            group: GROUP_WORLD,
+            label: "Bush & foliage concealment",
+            note: "On: crouching inside bushes or foliage (with Pip-Boy light off) reduces your effective light level by 70%, lowering the LIGHT meter and making you harder to spot.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_bush_conceal(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_bush_conceal(on),
+            slider: None,
+        },
+    );
+
     add_choice_list(
         app,
         Setting {

@@ -1045,7 +1045,11 @@ fn measure(
     // Crouching inside a bush/foliage volume reduces effective light level by 70%
     // (unless Pip-Boy light is on), updating both the LIGHT HUD meter and NPC sight.
     if let (Some(p0), Some(l0)) = (people.first(), light.first_mut()) {
-        if p0.sneaking && !pip_on && fnv_sim::sofia_stealth::in_bush_concealment(p0.feet) {
+        if fnv_sim::sofia_stealth::stealth_bush_conceal()
+            && p0.sneaking
+            && !pip_on
+            && fnv_sim::sofia_stealth::in_bush_concealment(p0.feet)
+        {
             *l0 *= 0.30;
         }
     }

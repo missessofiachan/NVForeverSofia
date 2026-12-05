@@ -22,6 +22,14 @@ static STEALTH_INDICATORS: AtomicBool = AtomicBool::new(false);
 static STEALTH_DIR_RING: AtomicBool = AtomicBool::new(false);
 static STEALTH_INDICATOR_RANGE: AtomicU32 = AtomicU32::new(2500);
 static STEALTH_LURES: AtomicBool = AtomicBool::new(false);
+static STEALTH_BUSH_CONCEAL: AtomicBool = AtomicBool::new(false);
+
+pub fn stealth_bush_conceal() -> bool {
+    STEALTH_BUSH_CONCEAL.load(Ordering::Relaxed)
+}
+pub fn set_stealth_bush_conceal(on: bool) {
+    STEALTH_BUSH_CONCEAL.store(on, Ordering::Relaxed);
+}
 /// Individual stealth difficulty multipliers (default 1.0 = Vanilla).
 static STEALTH_SIGHT_MULT: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
 static STEALTH_HEAR_MULT: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
