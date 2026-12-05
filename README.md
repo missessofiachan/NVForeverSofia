@@ -146,25 +146,33 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - Added native `--amethyst` CLI flag (optionally paired with `--profile "<Name>"`) to auto-detect Amethyst Mod Manager (Flatpak or native Linux), read `games/Fallout New Vegas/paths.json` (`staging_path` & `game_path`), and pick up the active `last_profile` from `amethyst.ini`.
 - Added relaxed `plugins.txt` parsing (supporting Amethyst's headerless `plugins.txt`) and case-insensitive `default` profile lookup.
 
-### Gameplay → Combat & World Tweaks
+### Gameplay → Sofia Gameplay
+- **Group loot** (`group-loot`, `group-loot-range`): Looking at a dead corpse and pressing `T` gathers loot from all dead actor corpses (strictly corpses only, never containers) within range (`250`–`1500` units, default `500`) into that corpse and opens its loot menu. Pressing `T` anywhere else opens **Wait** normally.
+- **Bullet time** (`bullet-time`, `bullet-time-speed`, `bullet-time-drain` + `Controls → Movement → Bullet Time`): Rebindable control (supports any keyboard key, Mouse 4/5, or gamepad button) to slow world speed (`10%`–`50%`, default `25%`) while spending configurable AP per real second (`Free`–`40 AP/s`, default `20 AP/s`).
+- **Raycast crosshair dot** (`raycast-crosshair-dot`): Optional 4×4 center dot while the centre ray hits a target.
+- **Objective markers** (`objective-markers`, `objective-marker-distance`, `objective-marker-fade`): Fallout 4/76/Skyrim-style floating in-world diamonds over active quest targets in your current place, with optional distance readout and configurable fade distance (`Unlimited` or `1500`–`12000` units).
+- **Max humanoid companions** (`max-humanoid-companions`): `1 (Vanilla)`, `2`, `3`, `4`, `6`, or `Unlimited` humanoid companions in your party at once.
+- **Max pet companions** (`max-pet-companions`): `1 (Vanilla)`, `2`, or `Unlimited` non-humanoid/pet companions (ED-E, Rex, etc.) in your party at once.
 - **Cell respawn hours** (`cell-respawn-hours`): Override `iHoursToRespawnCell` (`Default`, `1h`, `2h`, `6h`, `12h`, `24h`, `48h`, `72h`).
 - **All cells reset** (`all-cells-reset`): Ignores Encounter Zone *Never Resets* flags so every cell can reset on your respawn timer.
 - **All world loot respawns** (`all-loot-respawns`): Respawns all non-merchant containers and picked-up loose world items when a cell resets.
 - **Shop restock hours** (`shop-restock-hours`): Configurable merchant stock & caps reset interval (`Default` Wed/Sun midnight, or `1h`–`72h`).
 - **Store caps multiplier** (`shop-caps-mult`): `1x`, `2x`, `3x`, `5x`, `10x` multiplier on merchant caps (`Caps001`) whenever shop stock restocks.
+- **Store stock multiplier** (`shop-stock-mult`): `1x`, `2x`, `3x`, `5x`, `10x` multiplier on non-caps merchant item stock whenever shop stock restocks.
 - **Enemy spawn multiplier** (`enemy-spawn-mult`): `1x`–`5x` multiplier for enabled, hostile generic respawning enemies (resolved after Encounter Zone levels are locked, with save/reload dedup, 20-unit interior-safe spacing, and dead-clone cleanup on cell reset).
 - **Enemy spawn cap / cell** (`enemy-spawn-cap`): `10`, `20`, `35`, `50`, or `Unlimited` max extra enemy clones added per cell.
 - **Enemy HP multiplier** (`enemy-hp-mult`): `0.5x`–`5x` scaling on non-player actor max health.
 - **Enemy damage multiplier** (`enemy-damage-mult`): `0.5x`–`5x` scaling on damage dealt to the player (stacks with any difficulty preset).
 - **Headshot damage multiplier** (`headshot-damage-mult`): `0.5x`–`5x` scaling on headshot damage dealt to non-player actors.
-- **Group loot** (`group-loot`): T opens one loot menu for corpses within 500 game units; off by default.
-- **Bullet time** (`bullet-time`): hold the rebindable control to run the world at 25% speed, spending 20 AP per real second; off by default.
-- **Raycast crosshair dot** (`raycast-crosshair-dot`): optional small dot while the centre ray hits a target; off by default.
-- **Objective markers** (`objective-markers`): optional markers over visible active-quest targets in the current place; off by default.
-- **AI skill difficulty** (`ai-skill-difficulty`): Very Easy–Very Hard scales NPC weapon skill for shot spread and melee attack chances, without changing damage.
-- **Tactical enemy approach** (`tactical-ai-approach`): ranged fighters use spread-out flank approaches, including beyond weapon range; off by default.
+
+### Gameplay → Realistic Gunplay
+- **Realistic ballistics** (`sofia-realistic-ballistics`, `ballistics-gravity-mult`, `ballistics-drag`): Replaces hitscan ballistic rounds with physical projectiles featuring caliber muzzle velocities, gravity drop (`0.5x`–`2.0x`), sight zeroing, quadratic aerodynamic drag, and optional `Config/PBB/*.ini` overrides.
+- **Realistic spread & recoil bloom** (`sofia-realistic-spread`, `spread-bloom-cap`, `spread-settle-time`): Tight ADS first-shot precision with sustained-fire bloom, movement/crouch, Strength requirement, crippled arm, and weapon condition modifiers.
+- **Armor & body over-penetration** (`sofia-overpenetration`, `overpen-max-targets`): Kinetic/DT/body-resistance pass-through with damage & velocity decay, exit deflection, Hollow Point non-penetration, and double-hit prevention.
 
 ### Gameplay → Sofia AI Suite
+- **AI skill difficulty** (`ai-skill-difficulty`): `Very Easy`–`Very Hard` scales NPC weapon skill for shot spread and melee attack chances, without changing damage.
+- **Tactical enemy approach** (`tactical-ai-approach`): Ranged fighters use spread-out flank approaches, including beyond weapon range.
 - **Distance LOD** (`sofia-ai-lod`): `Off`, `Balanced`, `Aggressive` — throttles expensive cover/bound/wall-step searches for distant fighters while keeping animations and shooting smooth.
 - **Think budget / frame** (`sofia-ai-budget`): `Unlimited`, `8`, `16`, `32` — caps expensive navmesh/raycast tactical searches per frame for smooth frame times in large battles.
 - **Sight ray budget** (`sofia-sight-budget`): `256`, `512`, `1024` — configurable line-of-sight physics raycast budget per detection round.
