@@ -1183,6 +1183,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-no-world-borders",
+            group: GROUP_WORLD,
+            label: "Walk past world borders (no invisible walls)",
+            note: "On: lets the player walk through invisible world border walls and mountain barriers (NPCs still respect invisible walls).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::no_world_borders(),
+            set: |_, on| fnv_sim::custom_tweaks::set_no_world_borders(on),
+            slider: None,
+        },
+    );
+
     // ---- Realistic Gunplay (ballistics, spread/bloom, over-penetration) ----
     add_setting(
         app,
@@ -2106,6 +2120,22 @@ fn tick_sofia_companion_revive(
     }
 }
 
+/// Runtime system for `sofia-no-world-borders`: toggles `INVISIBLE_WALL` on the player's
+/// character controller so the player can walk past world border barriers live.
+fn tick_sofia_no_world_borders(mut phys: Option<ResMut<nvf_play::phys::PhysState>>) {
+    let Some(phys) = phys.as_deref_mut() else {
+        return;
+    };
+    let Some(ch) = phys.player.as_mut() else {
+        return;
+    };
+    let mut layers = fnv_phys::layers::character_ignores();
+    if fnv_sim::custom_tweaks::no_world_borders() {
+        layers.insert(fnv_phys::layers::INVISIBLE_WALL);
+    }
+    ch.ignore_layers = layers;
+}
+
 /// Runtime system for `sofia-subtick-aim`: tracks per-frame camera `(yaw, pitch)` delta so
 /// `combat.rs` can compensate for half-frame mouse flick quantization on shot frames.
 fn tick_sofia_subtick_aim(
@@ -2258,7 +2288,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
-    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures, tick_sofia_subtick_aim));
+    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures, tick_sofia_subtick_aim, tick_sofia_no_world_borders));
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {

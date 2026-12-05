@@ -55,6 +55,14 @@ static SOFIA_SUPPRESSION_MAP: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new
 static SOFIA_HAS_SUPPRESSION: AtomicBool = AtomicBool::new(false);
 static SOFIA_HAS_FLEE_IMMUNE: AtomicBool = AtomicBool::new(false);
 static SOFIA_HAS_DOOR_HOLDS: AtomicBool = AtomicBool::new(false);
+static SOFIA_NO_WORLD_BORDERS: AtomicBool = AtomicBool::new(false);
+
+pub fn no_world_borders() -> bool {
+    SOFIA_NO_WORLD_BORDERS.load(Ordering::Relaxed)
+}
+pub fn set_no_world_borders(on: bool) {
+    SOFIA_NO_WORLD_BORDERS.store(on, Ordering::Relaxed);
+}
 static SOFIA_LAST_PRUNE_BITS: AtomicU32 = AtomicU32::new(0);
 static SOFIA_REVIVING_COMPANION: AtomicU32 = AtomicU32::new(0);
 static SOFIA_SNIPER_ALERTS: OnceLock<Mutex<Vec<SofiaSniperAlert>>> = OnceLock::new();
