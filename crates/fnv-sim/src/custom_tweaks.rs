@@ -374,6 +374,8 @@ pub fn set_sofia_playstyle_adapt(on: bool) {
     SOFIA_PLAYSTYLE_ADAPT.store(on, Ordering::Relaxed);
 }
 
+static SOFIA_HAS_SNIPER_ALERTS: AtomicBool = AtomicBool::new(false);
+
 /// Record an unseen/distant sniper kill so nearby comrades scatter to cover facing the
 /// estimated threat vector (±20° angular uncertainty) and avoid the corpse killzone.
 pub fn sofia_record_sniper_kill(corpse: [f32; 3], shooter: [f32; 3], seed: u32) {
@@ -399,21 +401,35 @@ pub fn sofia_record_sniper_kill(corpse: [f32; 3], shooter: [f32; 3], seed: u32) 
             guard.remove(0);
         }
         guard.push(SofiaSniperAlert { corpse, threat_from, expires_at: 18.0 });
+        SOFIA_HAS_SNIPER_ALERTS.store(true, Ordering::Relaxed);
     }
 }
 
-/// Tick active sniper alerts by `dt` seconds and return the nearest active alert within
-/// 1200 units of `pos`.
-pub fn sofia_nearby_sniper_alert(pos: [f32; 3], dt: f32) -> Option<SofiaSniperAlert> {
-    if !sofia_sniper_scatter() {
+/// Tick active sniper alerts once per frame.
+pub fn sofia_tick_sniper_alerts(dt: f32) {
+    if !sofia_sniper_scatter() || !SOFIA_HAS_SNIPER_ALERTS.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(list) = SOFIA_SNIPER_ALERTS.get() else {
+        SOFIA_HAS_SNIPER_ALERTS.store(false, Ordering::Relaxed);
+        return;
+    };
+    if let Ok(mut guard) = list.lock() {
+        for a in guard.iter_mut() {
+            a.expires_at -= dt;
+        }
+        guard.retain(|a| a.expires_at > 0.0);
+        SOFIA_HAS_SNIPER_ALERTS.store(!guard.is_empty(), Ordering::Relaxed);
+    }
+}
+
+/// Return the nearest active sniper alert within 1200 units of `pos` (lock-free fast-path when none).
+pub fn sofia_nearby_sniper_alert(pos: [f32; 3]) -> Option<SofiaSniperAlert> {
+    if !sofia_sniper_scatter() || !SOFIA_HAS_SNIPER_ALERTS.load(Ordering::Relaxed) {
         return None;
     }
     let list = SOFIA_SNIPER_ALERTS.get()?;
-    let mut guard = list.lock().ok()?;
-    for a in guard.iter_mut() {
-        a.expires_at -= dt;
-    }
-    guard.retain(|a| a.expires_at > 0.0);
+    let guard = list.lock().ok()?;
     guard
         .iter()
         .copied()

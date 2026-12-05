@@ -481,10 +481,18 @@ fn effective_stealth_range(objectives: Option<&crate::compass::ObjectiveWorldTar
     objectives.map(|o| o.1).filter(|&r| r > 0.0).unwrap_or(1500.0)
 }
 
-/// Ubisoft-style stealth detection HUD:
+/// Pooled UI entities for one NPC's stealth HUD (directional bar + overhead track + overhead fill).
+struct StealthHudSlot {
+    dir: Entity,
+    track: Entity,
+    fill: Entity,
+}
+
+/// Ubisoft-style stealth detection HUD (entity-pooled for zero per-frame ECS churn):
 /// - Directional detection bars on a ring around the center crosshair pointing toward every
 ///   suspicious/detected NPC (even behind or off-screen), growing and shifting white → amber → red.
 /// - Overhead filling suspicion bar right above each visible suspicious/detected NPC's head.
+#[allow(clippy::too_many_arguments)]
 fn draw_stealth_hud(
     mut commands: Commands,
     sim: Option<Res<SimState>>,
@@ -493,121 +501,135 @@ fn draw_stealth_hud(
     state: Res<State<PlayState>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut spawned: Local<Vec<Entity>>,
+    mut pool: Local<Vec<StealthHudSlot>>,
 ) {
-    for e in spawned.drain(..) {
-        commands.entity(e).despawn();
-    }
     let show_overhead = fnv_sim::sofia_stealth::stealth_indicators();
     let show_ring = fnv_sim::sofia_stealth::stealth_dir_ring();
-    if !matches!(*state.get(), PlayState::Playing) || (!show_overhead && !show_ring) {
-        return;
-    }
-    let (Some(rt), Some(sim_ref), Ok((cam, ct)), Ok(window)) = (
-        script.as_deref().and_then(|s| s.rt.as_ref()),
-        sim.as_deref(),
-        cameras.single(),
-        windows.single(),
-    ) else {
-        return;
-    };
-    let size = window.size();
-    let eye = ct.translation();
-    let fwd = ct.forward().as_vec3();
-    let right = ct.right().as_vec3();
+    let active = matches!(*state.get(), PlayState::Playing) && (show_overhead || show_ring);
+    let mut used = 0usize;
 
-    for (&(detector, target), &(det, _)) in &rt.game.detection.pairs {
-        if target != fnv_sim::FormId::PLAYER_REF || det.band == fnv_game::detection::Band::Hidden {
-            continue;
-        }
-        if rt.game.is_dead(detector) {
-            continue;
-        }
-        let Some(r) = sim_ref.world.peek(detector) else { continue };
-        let at = [r.pos[0], r.pos[1], r.pos[2] + HEAD_HEIGHT + HEAD_TOP + 22.0];
-        let world_pos = space::to_bevy(at);
-        let dist = world_pos.distance(eye);
-        let max_range = effective_stealth_range(objectives.as_deref());
-        if dist > max_range {
-            continue;
-        }
-        let fill = if det.band == fnv_game::detection::Band::Detected {
-            1.0
-        } else {
-            ((det.value + 20.0) / 20.0).clamp(0.08, 0.99) as f32
-        };
-        let color = if det.band == fnv_game::detection::Band::Detected {
-            Color::srgba(0.95, 0.18, 0.15, 0.95)
-        } else {
-            Color::srgba(1.0, 1.0 - 0.38 * fill, 1.0 - 0.85 * fill, 0.55 + 0.45 * fill)
-        };
+    if active {
+        if let (Some(rt), Some(sim_ref), Ok((cam, ct)), Ok(window)) = (
+            script.as_deref().and_then(|s| s.rt.as_ref()),
+            sim.as_deref(),
+            cameras.single(),
+            windows.single(),
+        ) {
+            let size = window.size();
+            let eye = ct.translation();
+            let fwd = ct.forward().as_vec3();
+            let right = ct.right().as_vec3();
+            let max_range = effective_stealth_range(objectives.as_deref());
 
-        // 1. Directional detection indicator on a 96px ring around the center crosshair.
-        if show_ring {
-            let to_npc = world_pos - eye;
-            let dx = to_npc.dot(right);
-            let dy = to_npc.dot(fwd);
-            let theta = dx.atan2(dy);
-            let radius = 96.0;
-            let bar_w = 6.0;
-            let bar_h = 14.0 + 22.0 * fill;
-            let cx = size.x * 0.5 + theta.sin() * radius - bar_w * 0.5;
-            let cy = size.y * 0.5 - theta.cos() * radius - bar_h * 0.5;
-            let dir_ent = commands
-                .spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(cx),
-                        top: Val::Px(cy),
-                        width: Val::Px(bar_w),
-                        height: Val::Px(bar_h),
-                        ..default()
-                    },
-                    BackgroundColor(color),
-                    UiTransform::from_rotation(Rot2::radians(theta)),
-                    Pickable::IGNORE,
-                ))
-                .id();
-            spawned.push(dir_ent);
-        }
+            for (&(detector, target), &(det, _)) in &rt.game.detection.pairs {
+                if target != fnv_sim::FormId::PLAYER_REF || det.band == fnv_game::detection::Band::Hidden {
+                    continue;
+                }
+                if rt.game.is_dead(detector) {
+                    continue;
+                }
+                let Some(r) = sim_ref.world.peek(detector) else { continue };
+                let at = [r.pos[0], r.pos[1], r.pos[2] + HEAD_HEIGHT + HEAD_TOP + 22.0];
+                let world_pos = space::to_bevy(at);
+                if world_pos.distance(eye) > max_range {
+                    continue;
+                }
+                let fill = if det.band == fnv_game::detection::Band::Detected {
+                    1.0
+                } else {
+                    ((det.value + 20.0) / 20.0).clamp(0.08, 0.99) as f32
+                };
+                let color = if det.band == fnv_game::detection::Band::Detected {
+                    Color::srgba(0.95, 0.18, 0.15, 0.95)
+                } else {
+                    Color::srgba(1.0, 1.0 - 0.38 * fill, 1.0 - 0.85 * fill, 0.55 + 0.45 * fill)
+                };
 
-        // 2. Overhead filling suspicion bar when the NPC is on-screen.
-        if show_overhead {
-            if let Some((s, true)) = on_screen(cam, ct, size, at) {
-                if (0.0..=1.0).contains(&s.x) && (0.0..=1.0).contains(&s.y) {
-                    let track_w = 40.0;
-                    let track_h = 5.0;
-                    let px = s.x * size.x - track_w * 0.5;
-                    let py = s.y * size.y + 4.0;
-                    let bar_ent = commands
-                        .spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(px),
-                                top: Val::Px(py),
-                                width: Val::Px(track_w),
-                                height: Val::Px(track_h),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)),
-                            Pickable::IGNORE,
-                        ))
+                if used == pool.len() {
+                    let dir = commands.spawn((Node::default(), BackgroundColor(color), Visibility::Hidden, Pickable::IGNORE)).id();
+                    let mut fill_ent = Entity::PLACEHOLDER;
+                    let track = commands
+                        .spawn((Node::default(), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)), Visibility::Hidden, Pickable::IGNORE))
                         .with_children(|p| {
-                            p.spawn((
+                            fill_ent = p.spawn((Node::default(), BackgroundColor(color), Pickable::IGNORE)).id();
+                        })
+                        .id();
+                    pool.push(StealthHudSlot { dir, track, fill: fill_ent });
+                }
+                let slot = &pool[used];
+                used += 1;
+
+                // 1. Directional detection indicator on a 96px ring around the center crosshair.
+                if show_ring {
+                    let to_npc = world_pos - eye;
+                    let dx = to_npc.dot(right);
+                    let dy = to_npc.dot(fwd);
+                    let theta = dx.atan2(dy);
+                    let radius = 96.0;
+                    let bar_w = 6.0;
+                    let bar_h = 14.0 + 22.0 * fill;
+                    let cx = size.x * 0.5 + theta.sin() * radius - bar_w * 0.5;
+                    let cy = size.y * 0.5 - theta.cos() * radius - bar_h * 0.5;
+                    commands.entity(slot.dir).insert((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(cx),
+                            top: Val::Px(cy),
+                            width: Val::Px(bar_w),
+                            height: Val::Px(bar_h),
+                            ..default()
+                        },
+                        BackgroundColor(color),
+                        UiTransform::from_rotation(Rot2::radians(theta)),
+                        Visibility::Inherited,
+                    ));
+                } else {
+                    commands.entity(slot.dir).insert(Visibility::Hidden);
+                }
+
+                // 2. Overhead filling suspicion bar when the NPC is on-screen.
+                let mut overhead_shown = false;
+                if show_overhead {
+                    if let Some((s, true)) = on_screen(cam, ct, size, at) {
+                        if (0.0..=1.0).contains(&s.x) && (0.0..=1.0).contains(&s.y) {
+                            let track_w = 40.0;
+                            let track_h = 5.0;
+                            let px = s.x * size.x - track_w * 0.5;
+                            let py = s.y * size.y + 4.0;
+                            commands.entity(slot.track).insert((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(px),
+                                    top: Val::Px(py),
+                                    width: Val::Px(track_w),
+                                    height: Val::Px(track_h),
+                                    ..default()
+                                },
+                                Visibility::Inherited,
+                            ));
+                            commands.entity(slot.fill).insert((
                                 Node {
                                     width: Val::Px(track_w * fill),
                                     height: Val::Px(track_h),
                                     ..default()
                                 },
                                 BackgroundColor(color),
-                                Pickable::IGNORE,
                             ));
-                        })
-                        .id();
-                    spawned.push(bar_ent);
+                            overhead_shown = true;
+                        }
+                    }
+                }
+                if !overhead_shown {
+                    commands.entity(slot.track).insert(Visibility::Hidden);
                 }
             }
         }
+    }
+
+    // Hide any unused pooled slots without despawning them.
+    for slot in &pool[used..] {
+        commands.entity(slot.dir).insert(Visibility::Hidden);
+        commands.entity(slot.track).insert(Visibility::Hidden);
     }
 }
 

@@ -1193,6 +1193,8 @@ struct Flying {
     overpen_damage_scale: f32,
     /// Original muzzle speed for penetration velocity-ratio calculation.
     muzzle_speed: f32,
+    /// Cached aerodynamic drag coefficient (`0.0` if non-ballistic).
+    drag: f32,
 }
 
 /// A hit waiting for its delivery time (hitscan: distance ÷ speed).
@@ -1217,6 +1219,8 @@ struct Pending {
     rref: Option<FormId>,
     since: f32,
     speed_mult: f32,
+    /// Damage scale from over-penetration (`1.0` on initial hit).
+    damage_scale: f32,
 }
 
 /// What is drawn of a projectile whose hit was found at once: a bullet flying from the
@@ -4446,6 +4450,7 @@ pub(crate) fn fire(
                 // ShowOff's SetProjectileTracerChanceOverride and SetForceDrawHitscanProjectiles.
                 let (tracer_over, draw_hitscan) = shot_switches(script.as_deref());
                 for mut p in shots {
+                    let mut drag = 0.0;
                     if fnv_sim::realistic_gunplay::realistic_ballistics()
                         && p.motion == Motion::Missile
                         && p.explosion.is_none()
@@ -4458,6 +4463,7 @@ pub(crate) fn fire(
                             w.base_damage as f32,
                             fnv_sim::realistic_gunplay::pbb_overrides(),
                         );
+                        drag = prof.drag;
                         p.hitscan = false;
                         p.speed = prof.muzzle_speed;
                         p.gravity = fnv_sim::realistic_gunplay::GRAVITY_UNITS_PER_SEC2 * prof.gravity_scale;
@@ -4483,7 +4489,7 @@ pub(crate) fn fire(
                     let by = By { actor: FormId::PLAYER_REF, weapon: id, ammo: c.ammo, harmless: false, sure: None, vats: vats_shot.is_some(), sneaking: control.sneak };
                     let vats_aim = vats_shot.filter(|_| p.explosion.is_some() && !p.mine);
                     let muzzle_speed = p.speed.max(1.0);
-                    c.flying.push(Flying { p, vats_aim, nearest: f32::INFINITY, told_off: false, id: c.next_visual, proj, shown, dir, from_muzzle, origin: leaving.origin, seen: leaving.seen, tracer, projectiles_per_shot: chain.projectiles_per_shot, force, by, rref: None, registered: false, speed_mult: 1.0, ended_at: None, gassed: Vec::new(), proj_zones_hit: Vec::new(), overpen_hit: Vec::new(), overpen_damage_scale: 1.0, muzzle_speed });
+                    c.flying.push(Flying { p, vats_aim, nearest: f32::INFINITY, told_off: false, id: c.next_visual, proj, shown, dir, from_muzzle, origin: leaving.origin, seen: leaving.seen, tracer, projectiles_per_shot: chain.projectiles_per_shot, force, by, rref: None, registered: false, speed_mult: 1.0, ended_at: None, gassed: Vec::new(), proj_zones_hit: Vec::new(), overpen_hit: Vec::new(), overpen_damage_scale: 1.0, muzzle_speed, drag });
                 }
                 let seen_from = leaving.seen.at(leaving.origin, 0.0);
                 // The flash itself is the renderer's (`ShotFired`); the test aid marks
@@ -5959,7 +5965,35 @@ fn actor_attacks(
         }
         let probe_created = ps.len();
         let (tracer_over, draw_hitscan) = shot_switches(script.as_deref());
-        for p in ps {
+        let npc_base_damage = c.forms.weapons.get(&s.weapon).map_or(15.0, |w| w.base_damage as f32);
+        for mut p in ps {
+            let mut drag = 0.0;
+            if fnv_sim::realistic_gunplay::realistic_ballistics()
+                && p.motion == Motion::Missile
+                && p.explosion.is_none()
+                && !p.mine
+            {
+                let prof = fnv_sim::realistic_gunplay::resolve_ballistic_profile(
+                    projectile.and_then(|pr| pr.edid.as_deref()),
+                    p.speed,
+                    chain.projectiles_per_shot.min(255) as u8,
+                    npc_base_damage,
+                    fnv_sim::realistic_gunplay::pbb_overrides(),
+                );
+                drag = prof.drag;
+                p.hitscan = false;
+                p.speed = prof.muzzle_speed;
+                p.gravity = fnv_sim::realistic_gunplay::GRAVITY_UNITS_PER_SEC2 * prof.gravity_scale;
+                let pitch = fnv_sim::realistic_gunplay::zeroing_pitch_offset(p.speed, p.gravity, prof.zero_distance);
+                let mut d = vec::normalize(p.vel);
+                if pitch > 0.0 {
+                    let horiz = d[0].hypot(d[1]).max(1e-4);
+                    let ang = d[2].atan2(horiz) + pitch;
+                    let c_a = ang.cos();
+                    d = [d[0] / horiz * c_a, d[1] / horiz * c_a, ang.sin()];
+                }
+                p.vel = vec::scale(d, p.speed);
+            }
             let roll = c.rng.next_f32() < tracer_chance;
             let rolled = tracer_over.map_or(roll, |o| o && tracer_chance > 0.0) || c.tracer_hold.is_some();
             let shown = rolled || DRAW_EVERY_PROJECTILE || (draw_hitscan && p.hitscan);
@@ -5967,7 +6001,7 @@ fn actor_attacks(
             let dir = vec::normalize(p.vel);
             c.next_visual += 1;
             let muzzle_speed = p.speed.max(1.0);
-            c.flying.push(Flying { p, vats_aim: None, nearest: f32::INFINITY, told_off: false, id: c.next_visual, proj, shown, dir, from_muzzle: s.muzzle.is_some(), origin: leaving.origin, seen: leaving.seen, tracer, projectiles_per_shot: chain.projectiles_per_shot, force, by, rref: None, registered: false, speed_mult: 1.0, ended_at: None, gassed: Vec::new(), proj_zones_hit: Vec::new(), overpen_hit: Vec::new(), overpen_damage_scale: 1.0, muzzle_speed });
+            c.flying.push(Flying { p, vats_aim: None, nearest: f32::INFINITY, told_off: false, id: c.next_visual, proj, shown, dir, from_muzzle: s.muzzle.is_some(), origin: leaving.origin, seen: leaving.seen, tracer, projectiles_per_shot: chain.projectiles_per_shot, force, by, rref: None, registered: false, speed_mult: 1.0, ended_at: None, gassed: Vec::new(), proj_zones_hit: Vec::new(), overpen_hit: Vec::new(), overpen_damage_scale: 1.0, muzzle_speed, drag });
             if let Some(flying) = c.flying.last() {
                 grenade_probe.accepted(probe_request, s, &flying.p, flying.proj, flying.id);
                 if let Some(probe) = launch_probe.as_deref_mut() { probe.inserted(s, scripted, flying, &sim.world); }
@@ -6459,20 +6493,8 @@ fn fly(
             let line = move |to: V3, life: f32| Mark { follow, ..Mark::tracer(seen_before, to, life) };
             let touched_before = f.p.first_contact.is_some();
             let first = f.p.age == 0.0;
-            if fnv_sim::realistic_gunplay::realistic_ballistics()
-                && fnv_sim::realistic_gunplay::ballistics_drag()
-                && f.p.motion == Motion::Missile
-                && f.p.explosion.is_none()
-                && !f.p.mine
-            {
-                let prof = fnv_sim::realistic_gunplay::resolve_ballistic_profile(
-                    c.forms.projectiles.get(&f.proj).and_then(|pr| pr.edid.as_deref()),
-                    f.p.speed,
-                    f.projectiles_per_shot.min(255) as u8,
-                    snap_damage,
-                    fnv_sim::realistic_gunplay::pbb_overrides(),
-                );
-                f.p.vel = fnv_sim::realistic_gunplay::apply_ballistic_drag(f.p.vel, prof.drag, dt);
+            if f.drag > 0.0 && fnv_sim::realistic_gunplay::ballistics_drag() {
+                f.p.vel = fnv_sim::realistic_gunplay::apply_ballistic_drag(f.p.vel, f.drag, dt);
                 f.p.speed = vec::len(f.p.vel);
             }
             world.only.set(f.by.sure.map(|t| if t == FormId::PLAYER_REF { PLAYER } else { t.0 as ActorId }));
@@ -6624,7 +6646,7 @@ fn fly(
                             fnv_sim::sofia_stealth::record_impact_lure(point, 650.0);
                         }
                         let since = c.time - f.p.age;
-                        c.pending.push(Pending { due: c.time + delay, actor, part, object, point, dir, normal, material, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult });
+                        c.pending.push(Pending { due: c.time + delay, actor, part, object, point, dir, normal, material, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult, damage_scale: f.overpen_damage_scale });
                         // DT-based Armor Penetration & Over-Penetration (`sofia-overpenetration`).
                         if fnv_sim::realistic_gunplay::overpenetration()
                             && f.p.motion == Motion::Missile
@@ -6633,6 +6655,29 @@ fn fly(
                         {
                             if let Some(aid) = actor {
                                 let is_limb = part.is_some_and(|p| p >= 3);
+                                let target_fid = if aid == PLAYER { FormId::PLAYER_REF } else { FormId(aid as u32) };
+                                let is_large_creature = sim
+                                    .world
+                                    .peek(target_fid)
+                                    .and_then(|s| sim.world.forms.sigs.get(&s.base))
+                                    .is_some_and(|sig| sig == b"CREA");
+                                let mut ammo_dt_mult = 1.0_f32;
+                                let mut ammo_dt_flat = 0.0_f32;
+                                if let Some(ch) = c.forms.chain(f.by.weapon, f.by.ammo) {
+                                    for eff_id in ch.ammo_effects {
+                                        if let Some(eff) = c.forms.ammo_effects.get(&eff_id) {
+                                            if eff.kind.as_deref() == Some("DT Mod") {
+                                                match eff.operation.as_deref() {
+                                                    Some("Multiply") => ammo_dt_mult *= eff.value,
+                                                    Some("Add") => ammo_dt_flat += eff.value,
+                                                    Some("Subtract") => ammo_dt_flat -= eff.value,
+                                                    _ => {}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                let target_dt = if is_large_creature { 8.0 } else { 0.0 };
                                 let orig_dmg = snap_damage.max(1.0);
                                 let cur_dmg = orig_dmg * f.overpen_damage_scale;
                                 let outcome = fnv_sim::realistic_gunplay::resolve_overpenetration(
@@ -6641,10 +6686,10 @@ fn fly(
                                         original_damage: orig_dmg,
                                         current_speed: f.p.speed,
                                         muzzle_speed: f.muzzle_speed,
-                                        ammo_dt_mult: 1.0,
-                                        ammo_dt_flat: 0.0,
-                                        target_dt: 0.0,
-                                        body_resistance: fnv_sim::realistic_gunplay::body_resistance(false, is_limb),
+                                        ammo_dt_mult,
+                                        ammo_dt_flat,
+                                        target_dt,
+                                        body_resistance: fnv_sim::realistic_gunplay::body_resistance(is_large_creature, is_limb),
                                         hits_so_far: (f.overpen_hit.len() as u32) + 1,
                                         max_targets: fnv_sim::realistic_gunplay::overpen_max_targets(),
                                         seed: (f.id as u32) ^ (aid as u32),
@@ -6653,6 +6698,7 @@ fn fly(
                                 if outcome.continue_shot {
                                     f.overpen_hit.push(aid);
                                     f.overpen_damage_scale = (outcome.remaining_damage / orig_dmg).clamp(0.15, 0.85);
+                                    fnv_sim::custom_tweaks::sofia_add_suppression(aid as u32, 30.0);
                                     let (dyaw, dpitch) = outcome.deflection_rad;
                                     let horiz = dir[0].hypot(dir[1]).max(1e-4);
                                     let yaw = dir[1].atan2(dir[0]) + dyaw;
@@ -6701,7 +6747,7 @@ fn fly(
                             let dir = if vec::len(d) > 1e-3 { vec::scale(d, 1.0 / vec::len(d)) } else { f.dir };
                             let normal = vec::scale(dir, -1.0);
                             let since = c.time - f.p.age;
-                            c.pending.push(Pending { due: c.time, actor: Some(aid), part: None, object: None, point: center, dir, normal, material: None, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult });
+                            c.pending.push(Pending { due: c.time, actor: Some(aid), part: None, object: None, point: center, dir, normal, material: None, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult, damage_scale: f.overpen_damage_scale });
                             if let Some(weapon) = lands {
                                 c.landed.push(LandedThrow { weapon, proj: f.proj, point: center, normal: Some(normal), dir: f.dir, struck: f.by.sure, by: f.by.actor });
                             }
@@ -7149,6 +7195,9 @@ fn fly(
         script_weapon_on_hit(game_ref, id, &mut w);
         if let Some(s) = &shot {
             w.base_damage = s.damage.round() as i32;
+        }
+        if p.damage_scale < 0.999 {
+            w.base_damage = ((w.base_damage as f32) * p.damage_scale).round().max(1.0) as i32;
         }
         let chain = c.forms.chain(id, p.by.ammo);
         let effect_ids = chain.map(|ch| ch.ammo_effects).unwrap_or_default();

@@ -1605,7 +1605,7 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
 fn tick_sofia_bullet_time(
     input: nvf_play::bindings::ControlInput,
     real: Res<Time<Real>>,
-    mut clock: ResMut<Time<Virtual>>,
+    clock: Res<Time<Virtual>>,
     mut script: Option<ResMut<nvf_play::script::ScriptState>>,
     mut sim: Option<ResMut<nvf_play::sim::SimState>>,
     mut active: Local<bool>,
@@ -1880,13 +1880,13 @@ fn tick_sofia_stealth_lures(
     mut script: Option<ResMut<nvf_play::script::ScriptState>>,
     mut sim: Option<ResMut<nvf_play::sim::SimState>>,
 ) {
-    if !fnv_sim::sofia_stealth::stealth_lures() || *state.get() != nvf_play::PlayState::Playing {
+    let dt = time.delta_secs();
+    if *state.get() != nvf_play::PlayState::Playing || !fnv_sim::sofia_stealth::tick_impact_lures(dt) {
         return;
     }
     let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) else {
         return;
     };
-    let dt = time.delta_secs();
     nvf_play::script::with_world(rt, sim, |rt| {
         let g = &mut rt.game;
         let placed = g.world.placed;
@@ -1906,7 +1906,7 @@ fn tick_sofia_stealth_lures(
                 continue;
             }
             let Some(pos) = g.world.peek(r).map(|s| s.pos) else { continue };
-            if let Some(lure) = fnv_sim::sofia_stealth::nearest_impact_lure(pos, dt) {
+            if let Some(lure) = fnv_sim::sofia_stealth::nearest_impact_lure(pos) {
                 let dx = lure[0] - pos[0];
                 let dy = lure[1] - pos[1];
                 let dist = dx.hypot(dy);

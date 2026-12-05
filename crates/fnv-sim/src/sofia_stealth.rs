@@ -117,6 +117,12 @@ pub struct StealthLure {
 }
 
 static LURE_QUEUE: OnceLock<Mutex<Vec<StealthLure>>> = OnceLock::new();
+static HAS_ACTIVE_LURES: AtomicBool = AtomicBool::new(false);
+
+/// Fast lock-free check whether any distraction lure is currently active.
+pub fn has_active_lures() -> bool {
+    HAS_ACTIVE_LURES.load(Ordering::Relaxed)
+}
 
 /// Record a world/wall impact distraction lure at `pos` with hearing radius `range`.
 pub fn record_impact_lure(pos: [f32; 3], range: f32) {
@@ -129,20 +135,40 @@ pub fn record_impact_lure(pos: [f32; 3], range: f32) {
             q.remove(0);
         }
         q.push(StealthLure { pos, range, ttl: 8.0 });
+        HAS_ACTIVE_LURES.store(true, Ordering::Relaxed);
     }
 }
 
-/// Tick active distraction lures and return the nearest lure within range of `npc_pos`.
-pub fn nearest_impact_lure(npc_pos: [f32; 3], dt: f32) -> Option<[f32; 3]> {
-    if !stealth_lures() {
+/// Tick all active distraction lures once per frame. Returns `true` if any lures remain.
+pub fn tick_impact_lures(dt: f32) -> bool {
+    if !stealth_lures() || !HAS_ACTIVE_LURES.load(Ordering::Relaxed) {
+        return false;
+    }
+    let Some(lock) = LURE_QUEUE.get() else {
+        HAS_ACTIVE_LURES.store(false, Ordering::Relaxed);
+        return false;
+    };
+    if let Ok(mut q) = lock.lock() {
+        for l in q.iter_mut() {
+            l.ttl -= dt;
+        }
+        q.retain(|l| l.ttl > 0.0);
+        let any = !q.is_empty();
+        HAS_ACTIVE_LURES.store(any, Ordering::Relaxed);
+        any
+    } else {
+        false
+    }
+}
+
+/// Return the nearest active distraction lure within range of `npc_pos` (read-only; call
+/// [`tick_impact_lures`] once per frame before querying).
+pub fn nearest_impact_lure(npc_pos: [f32; 3]) -> Option<[f32; 3]> {
+    if !stealth_lures() || !HAS_ACTIVE_LURES.load(Ordering::Relaxed) {
         return None;
     }
     let lock = LURE_QUEUE.get()?;
-    let mut q = lock.lock().ok()?;
-    for l in q.iter_mut() {
-        l.ttl -= dt;
-    }
-    q.retain(|l| l.ttl > 0.0);
+    let q = lock.lock().ok()?;
     q.iter()
         .filter_map(|l| {
             let d = (l.pos[0] - npc_pos[0]).hypot(l.pos[1] - npc_pos[1]);

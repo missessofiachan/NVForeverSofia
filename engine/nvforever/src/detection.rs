@@ -1247,7 +1247,19 @@ fn measure(
                 distance: dist as f64,
                 exterior,
                 line_of_sight: eye_sight[k],
-                in_view: in_view(d.view, d.forward, target),
+                in_view: if !by_player && j == 0 && fnv_sim::sofia_stealth::stealth_vision() {
+                    let dx = target[0] - d.view[0];
+                    let dy = target[1] - d.view[1];
+                    let dz = target[2] - d.view[2];
+                    let horiz = dx.hypot(dy).max(1e-4);
+                    let fwd_len = d.forward[0].hypot(d.forward[1]).max(1e-4);
+                    let dot = ((dx * d.forward[0] + dy * d.forward[1]) / (horiz * fwd_len)).clamp(-1.0, 1.0);
+                    let yaw_deg = dot.acos().to_degrees();
+                    let pitch_deg = dz.atan2(horiz).to_degrees();
+                    fnv_sim::sofia_stealth::angular_weight(yaw_deg, pitch_deg, fnv_sim::sofia_stealth::stealth_fov(), 90.0) > 0.0
+                } else {
+                    in_view(d.view, d.forward, target)
+                },
                 light: light[j],
                 moving: t.moving,
                 running: t.running,

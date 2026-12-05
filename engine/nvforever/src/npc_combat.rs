@@ -1687,6 +1687,7 @@ pub(crate) fn fight(
     let player_feet = player.as_deref().map(|p| p.feet);
     let sofia_player_vel = player_feet.map_or([0.0, 0.0], |pf| fnv_sim::custom_tweaks::sofia_update_player_motion(pf, clock));
     let sofia_camp_secs = player_feet.map_or(0.0, |pf| fnv_sim::custom_tweaks::sofia_update_camp_watch(pf, clock));
+    fnv_sim::custom_tweaks::sofia_tick_sniper_alerts(dt);
     actor_vels.insert(FormId::PLAYER_REF.0, sofia_player_vel);
     let mut sofia_heavy_used: usize = 0;
     let space = location.as_deref().map(|l| l.interior.map_or(Space::World(l.world), Space::Interior));
@@ -2331,7 +2332,7 @@ pub(crate) fn fight(
                         // dropped by a sneak/distant shot, avoid the corpse killzone and
                         // scramble into cover facing the estimated sniper vector.
                         let sniper_alert = if !sees_now {
-                            fnv_sim::custom_tweaks::sofia_nearby_sniper_alert(feet, dt)
+                            fnv_sim::custom_tweaks::sofia_nearby_sniper_alert(feet)
                         } else {
                             None
                         };
