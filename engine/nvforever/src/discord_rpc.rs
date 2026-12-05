@@ -141,6 +141,8 @@ mod desktop {
     pub fn update(
         mut rpc: NonSendMut<RpcState>,
         mut script: Option<ResMut<nvf_play::script::ScriptState>>,
+        mut sim: Option<ResMut<nvf_play::sim::SimState>>,
+        pipboy_data: Option<Res<nvf_play::pipboy::data::DataState>>,
         streamer: Option<Res<crate::world::Streamer>>,
         world: Option<Res<crate::world::WorldData>>,
         cam: Query<&GlobalTransform, With<crate::fly::FlyCam>>,
@@ -155,8 +157,8 @@ mod desktop {
         }
 
         let (name, level, hp_pct, weapon, quest, nearest) =
-            match script.as_mut().and_then(|s| s.rt.as_mut()) {
-                Some(rt) => {
+            match (script.as_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) {
+                (Some(rt), Some(sim)) => nvf_play::script::with_world(rt, sim, |rt| {
                     let g = &mut rt.game;
                     let name = g.player.name.clone();
                     let level = Some(g.player_level().max(1.0) as u32);
@@ -168,12 +170,24 @@ mod desktop {
                     };
                     let weapon = g
                         .weapon_equipped(FormId::PLAYER_REF)
-                        .map(|id| g.data.name(id))
+                        .map(|id| {
+                            g.data
+                                .full_names
+                                .get(&id)
+                                .cloned()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| g.data.name(id))
+                        })
                         .filter(|s| !s.is_empty());
-                    let quest = g
-                        .ui
-                        .active_quest
-                        .map(|id| g.data.name(id))
+                    let quest = nvf_play::pipboy::data::active_quest(pipboy_data.as_deref(), g)
+                        .map(|id| {
+                            g.data
+                                .full_names
+                                .get(&id)
+                                .cloned()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| g.data.name(id))
+                        })
                         .filter(|s| !s.is_empty());
                     let nearest = match (streamer.as_ref(), world.as_ref(), cam.single().ok()) {
                         (Some(s), Some(w), Some(c)) if s.interior.is_none() => {
@@ -183,8 +197,8 @@ mod desktop {
                         _ => None,
                     };
                     (name, level, hp_pct, weapon, quest, nearest)
-                }
-                None => (None, None, None, None, None, None),
+                }),
+                _ => (None, None, None, None, None, None),
             };
 
         let (spot, wasteland) = match (streamer.as_ref(), world.as_ref(), cam.single().ok()) {
