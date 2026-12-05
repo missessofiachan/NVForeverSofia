@@ -1077,6 +1077,88 @@ fn tick_sofia_bullet_time(
     }
 }
 
+/// Runtime system for `group-loot`: when enabled, pressing `T` during gameplay gathers items
+/// from all dead actor corpses (`ACHR`/`ACRE`/`NPC_`/`CREA` — strictly corpses ONLY, never
+/// containers) within `group-loot-range` game units into the nearest corpse and opens its loot menu.
+fn tick_sofia_group_loot(
+    keys: Res<ButtonInput<KeyCode>>,
+    state: Res<State<nvf_play::PlayState>>,
+    mut script: Option<ResMut<nvf_play::script::ScriptState>>,
+    mut sim: Option<ResMut<nvf_play::sim::SimState>>,
+    mut open: MessageWriter<nvf_play::OpenContainer>,
+) {
+    if !fnv_sim::custom_tweaks::group_loot() || !keys.just_pressed(KeyCode::KeyT) {
+        return;
+    }
+    if *state.get() != nvf_play::PlayState::Playing {
+        return;
+    }
+    let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) else {
+        return;
+    };
+    if rt.game.menu.is_some() || rt.game.dialogue.is_some() {
+        return;
+    }
+    let range = fnv_sim::custom_tweaks::group_loot_range();
+    let range_sq = range * range;
+    let target = nvf_play::script::with_world(rt, sim, |rt| {
+        let g = &mut rt.game;
+        let player_pos = g.world.peek(fnv_sim::FormId::PLAYER_REF).map(|s| s.pos)?;
+        let mut candidates: Vec<(fnv_sim::FormId, f32)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let placed = g.world.placed;
+        let mut listed: Vec<fnv_sim::FormId> = g
+            .loaded_cells
+            .iter()
+            .filter_map(|c| placed.by_cell.get(c))
+            .flatten()
+            .copied()
+            .chain(g.moved.iter().copied())
+            .collect();
+        for c in &g.loaded_cells {
+            g.world.changed_in_cell(*c, &mut listed);
+        }
+        for r in listed {
+            if r == fnv_sim::FormId::PLAYER_REF || !seen.insert(r) {
+                continue;
+            }
+            // Strictly corpses only (NPC_ / CREA actors) — never containers (CONT).
+            let is_corpse_actor = placed
+                .get(r)
+                .is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE"))
+                || g.world
+                    .peek(r)
+                    .and_then(|s| g.world.forms.sigs.get(&s.base))
+                    .is_some_and(|sig| matches!(sig, b"NPC_" | b"CREA"));
+            if !is_corpse_actor || !g.present(r) || !g.is_dead(r) {
+                continue;
+            }
+            let Some(pos) = g.world.peek(r).map(|s| s.pos).or_else(|| placed.get(r).map(|p| p.pos)) else {
+                continue;
+            };
+            let dx = pos[0] - player_pos[0];
+            let dy = pos[1] - player_pos[1];
+            let dz = pos[2] - player_pos[2];
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 <= range_sq {
+                candidates.push((r, d2));
+            }
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let nearest = candidates[0].0;
+        for &(other, _) in &candidates[1..] {
+            let _ = g.world.transfer_all_owned(other, nearest, true);
+        }
+        Some(nearest)
+    });
+    if let Some(corpse) = target {
+        open.write(nvf_play::OpenContainer { container: corpse.0 });
+    }
+}
+
 /// List the renderer's switches: those whose module is part of this run.
 pub fn register(app: &mut App) {
     let given = given_switches(app.world().resource::<Args>(), &crate::command_line());
@@ -1147,7 +1229,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
-    app.add_systems(Update, tick_sofia_bullet_time);
+    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot));
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {
