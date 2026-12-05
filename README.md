@@ -203,3 +203,11 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Suppressive cover prefire** (`sofia-cover-prefire`): Gunners keep firing suppressive bursts at your last-seen cover edge for `~2.5s` after you duck out of sight.
 - **Squad-cohesive retreat & last stand** (`sofia-smart-retreat`): Wounded enemies fall back toward living squadmates (70% away / 30% toward allies) and snap into a cornered Last Stand instead of cowering endlessly.
 - **Doorway hold for backup** (`sofia-door-hold`): Lone gunmen approaching narrow doorways/chokepoints hold back briefly for nearby teammates to stack up instead of trickling in one-by-one.
+
+## Native Linux Build & Install
+
+To compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-core Core Ultra 7 265K / 32GB RAM / RTX 4080 Super) and install them to `/var/mnt/nvme-game-1/nvfor/`:
+
+```bash
+./build-and-install.sh
+```
