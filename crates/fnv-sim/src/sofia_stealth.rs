@@ -18,6 +18,8 @@ static STEALTH_SILENT_CROUCH: AtomicBool = AtomicBool::new(false);
 static STEALTH_SMART_SEARCH: AtomicBool = AtomicBool::new(false);
 static STEALTH_BODY_DISCOVERY: AtomicBool = AtomicBool::new(false);
 static STEALTH_INDICATORS: AtomicBool = AtomicBool::new(false);
+static STEALTH_DIR_RING: AtomicBool = AtomicBool::new(false);
+static STEALTH_INDICATOR_RANGE: AtomicU32 = AtomicU32::new(2500);
 
 pub fn stealth_vision() -> bool {
     STEALTH_VISION.load(Ordering::Relaxed)
@@ -80,6 +82,20 @@ pub fn stealth_indicators() -> bool {
 }
 pub fn set_stealth_indicators(on: bool) {
     STEALTH_INDICATORS.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_dir_ring() -> bool {
+    STEALTH_DIR_RING.load(Ordering::Relaxed)
+}
+pub fn set_stealth_dir_ring(on: bool) {
+    STEALTH_DIR_RING.store(on, Ordering::Relaxed);
+}
+
+pub fn stealth_indicator_range() -> f32 {
+    STEALTH_INDICATOR_RANGE.load(Ordering::Relaxed).clamp(500, 10000) as f32
+}
+pub fn set_stealth_indicator_range(dist: u32) {
+    STEALTH_INDICATOR_RANGE.store(dist.clamp(500, 10000), Ordering::Relaxed);
 }
 
 // ---------------------------------------------------------------------------

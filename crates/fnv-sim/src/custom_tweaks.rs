@@ -136,6 +136,16 @@ pub fn set_max_pet_companions(max: u32) {
     MAX_PET_COMPANIONS.store(max, Ordering::Relaxed);
 }
 
+static COMPANION_REVIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn companion_revive() -> bool {
+    COMPANION_REVIVE.load(Ordering::Relaxed)
+}
+
+pub fn set_companion_revive(on: bool) {
+    COMPANION_REVIVE.store(on, Ordering::Relaxed);
+}
+
 pub fn all_cells_reset() -> bool {
     ALL_CELLS_RESET.load(Ordering::Relaxed)
 }

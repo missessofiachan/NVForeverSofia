@@ -1169,6 +1169,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-companion-revive",
+            group: GROUP_WORLD,
+            label: "Companion revive (Last Stand)",
+            note: "On: instead of dying immediately, a living humanoid companion rushes to revive you (uses co-op Downed UI; press E to take over & revive; Game Over if companion dies).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::companion_revive(),
+            set: |_, on| fnv_sim::custom_tweaks::set_companion_revive(on),
+            slider: None,
+        },
+    );
+
     // ---- Realistic Gunplay (ballistics, spread/bloom, over-penetration) ----
     add_setting(
         app,
@@ -1357,11 +1371,56 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             key: "sofia-stealth-indicators",
             group: GROUP_WORLD,
             label: "Detection indicators above heads",
-            note: "On: displays floating '?' (suspicious/noticed) and '!' (detected) indicators over nearby NPCs' heads.",
+            note: "On: displays floating '?' / '!' and a filling suspicion bar above nearby NPCs' heads.",
             switches: "",
             get: |_| fnv_sim::sofia_stealth::stealth_indicators(),
             set: |_, on| fnv_sim::sofia_stealth::set_stealth_indicators(on),
             slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-dir-ring",
+            group: GROUP_WORLD,
+            label: "Directional detection ring",
+            note: "On: displays a Ubisoft-style directional detection indicator around your crosshair pointing toward NPCs spotting you.",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_dir_ring(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_dir_ring(on),
+            slider: None,
+        },
+    );
+
+    const STEALTH_RANGE_CHOICES: &[(&str, u32)] = &[("1000", 1000), ("1500", 1500), ("2500", 2500), ("4000", 4000), ("6000", 6000)];
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-indicator-range",
+            group: GROUP_WORLD,
+            label: "Detection indicator distance",
+            note: "Max distance (in game units) at which overhead & directional stealth indicators appear (default 2500).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| STEALTH_RANGE_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| format!("{}", fnv_sim::sofia_stealth::stealth_indicator_range() as u32),
+            pick: |_, name| {
+                let val = name.trim().parse::<u32>().unwrap_or(2500);
+                fnv_sim::sofia_stealth::set_stealth_indicator_range(val);
+                true
+            },
+            save: |_| format!("{}", fnv_sim::sofia_stealth::stealth_indicator_range() as u32),
+            load: |_, name| {
+                let val = name.trim().parse::<u32>().unwrap_or(2500);
+                fnv_sim::sofia_stealth::set_stealth_indicator_range(val);
+                true
+            },
+            ask_keep: false,
         },
     );
 
@@ -1641,6 +1700,150 @@ fn tick_sofia_group_loot(
     }
 }
 
+#[derive(Default)]
+struct CompanionReviveState {
+    downed: bool,
+    rescuer: Option<fnv_sim::FormId>,
+    rescuer_name: String,
+    timer: f32,
+}
+
+/// Runtime system for `sofia-companion-revive`: in single-player, if the player's HP drops to
+/// fatal while a living humanoid companion (`NPC_` teammate) is present, enter co-op Downed UI
+/// so the companion rushes to revive you (or press `E` to take over & revive). If the companion
+/// dies while you are downed, Game Over triggers normally.
+fn tick_sofia_companion_revive(
+    keys: Res<ButtonInput<KeyCode>>,
+    real: Res<Time<Real>>,
+    state: Res<State<nvf_play::PlayState>>,
+    mut script: Option<ResMut<nvf_play::script::ScriptState>>,
+    mut sim: Option<ResMut<nvf_play::sim::SimState>>,
+    mut screen: Option<ResMut<nvf_play::coop_downed::DownedScreen>>,
+    mut st: Local<CompanionReviveState>,
+) {
+    if !fnv_sim::custom_tweaks::companion_revive() || *state.get() != nvf_play::PlayState::Playing {
+        if st.downed {
+            st.downed = false;
+            st.rescuer = None;
+            if let Some(s) = screen.as_deref_mut() {
+                s.0 = None;
+            }
+        }
+        return;
+    }
+    let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) else {
+        return;
+    };
+    let dt = real.delta_secs();
+    let e_pressed = keys.just_pressed(KeyCode::KeyE);
+
+    enum Action {
+        None,
+        Show(nvf_play::coop_downed::Downed),
+        Clear,
+    }
+
+    let action = nvf_play::script::with_world(rt, sim, |rt| {
+        let g = &mut rt.game;
+        let (hp, max_hp) = g.health_now_and_full(fnv_sim::FormId::PLAYER_REF);
+        if max_hp <= 0.0 {
+            return Action::None;
+        }
+
+        // Find nearest living humanoid companion (`NPC_` teammate).
+        let player_pos = g.world.peek(fnv_sim::FormId::PLAYER_REF).map(|s| s.pos).unwrap_or([0.0; 3]);
+        let living_humanoid = |g: &fnv_game::Game<'_>| -> Option<(fnv_sim::FormId, String, f32)> {
+            g.extra
+                .iter()
+                .filter(|(&r, e)| {
+                    e.teammate
+                        && !e.dead
+                        && g.world
+                            .peek(r)
+                            .and_then(|s| g.world.forms.sigs.get(&s.base))
+                            .is_some_and(|sig| sig == b"NPC_")
+                })
+                .filter_map(|(&r, _)| {
+                    let pos = g.world.peek(r).map(|s| s.pos)?;
+                    let d = (pos[0] - player_pos[0]).hypot(pos[1] - player_pos[1]);
+                    let name = g
+                        .data
+                        .full_names
+                        .get(&r)
+                        .cloned()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "Companion".to_string());
+                    Some((r, name, d))
+                })
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+        };
+
+        if !st.downed {
+            // Trigger Last Stand when HP drops to critical (<= 5% or <= 5 HP) with a living humanoid companion.
+            if hp > 0.0 && hp <= (max_hp * 0.05).max(5.0) {
+                if let Some((comp_id, comp_name, _)) = living_humanoid(g) {
+                    st.downed = true;
+                    st.rescuer = Some(comp_id);
+                    st.rescuer_name = comp_name.clone();
+                    st.timer = 4.5;
+                    return Action::Show(nvf_play::coop_downed::Downed::Reviving { by: comp_name });
+                }
+            }
+            return Action::None;
+        }
+
+        // Already downed: check if rescuer (or any humanoid companion) is still alive.
+        let Some((comp_id, comp_name, dist)) = living_humanoid(g) else {
+            // All humanoid companions died -> Game Over!
+            st.downed = false;
+            st.rescuer = None;
+            fnv_game::functions::add_actor_value_damage(g, fnv_sim::FormId::PLAYER_REF, fnv_game::actor_values::HEALTH, max_hp);
+            return Action::Clear;
+        };
+        st.rescuer = Some(comp_id);
+        st.rescuer_name = comp_name.clone();
+
+        // Keep player alive at 1 HP while companion is reviving.
+        if hp < 1.0 {
+            let heal = 1.0 - hp;
+            fnv_game::functions::add_actor_value_damage(g, fnv_sim::FormId::PLAYER_REF, fnv_game::actor_values::HEALTH, -heal);
+        }
+
+        // Move companion toward player if far, or tick revive timer.
+        if dist < 200.0 {
+            st.timer -= dt;
+        } else {
+            st.timer -= dt * 0.5;
+        }
+
+        // Complete revive when timer finishes OR player presses E to take over & revive.
+        if st.timer <= 0.0 || e_pressed {
+            let target_hp = max_hp * 0.35;
+            if hp < target_hp {
+                fnv_game::functions::add_actor_value_damage(
+                    g,
+                    fnv_sim::FormId::PLAYER_REF,
+                    fnv_game::actor_values::HEALTH,
+                    -(target_hp - hp),
+                );
+            }
+            st.downed = false;
+            st.rescuer = None;
+            return Action::Clear;
+        }
+
+        Action::Show(nvf_play::coop_downed::Downed::Reviving { by: comp_name })
+    });
+
+    if let Some(s) = screen.as_deref_mut() {
+        match action {
+            Action::Show(d) => s.0 = Some(d),
+            Action::Clear => s.0 = None,
+            Action::None => {}
+        }
+    }
+}
+
 /// List the renderer's switches: those whose module is part of this run.
 pub fn register(app: &mut App) {
     let given = given_switches(app.world().resource::<Args>(), &crate::command_line());
@@ -1711,7 +1914,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
-    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot));
+    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive));
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {

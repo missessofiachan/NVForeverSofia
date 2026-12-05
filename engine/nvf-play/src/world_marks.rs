@@ -489,7 +489,9 @@ fn draw_stealth_hud(
     for e in spawned.drain(..) {
         commands.entity(e).despawn();
     }
-    if !matches!(*state.get(), PlayState::Playing) || !fnv_sim::sofia_stealth::stealth_indicators() {
+    let show_overhead = fnv_sim::sofia_stealth::stealth_indicators();
+    let show_ring = fnv_sim::sofia_stealth::stealth_dir_ring();
+    if !matches!(*state.get(), PlayState::Playing) || (!show_overhead && !show_ring) {
         return;
     }
     let (Some(rt), Some(sim_ref), Ok((cam, ct)), Ok(window)) = (
@@ -513,10 +515,11 @@ fn draw_stealth_hud(
             continue;
         }
         let Some(r) = sim_ref.world.peek(detector) else { continue };
-        let at = [r.pos[0], r.pos[1], r.pos[2] + PING_ACTOR_HEIGHT];
+        let at = [r.pos[0], r.pos[1], r.pos[2] + HEAD_HEIGHT + HEAD_TOP + 22.0];
         let world_pos = space::to_bevy(at);
         let dist = world_pos.distance(eye);
-        if dist > 2800.0 {
+        let max_range = fnv_sim::sofia_stealth::stealth_indicator_range();
+        if dist > max_range {
             continue;
         }
         let fill = if det.band == fnv_game::detection::Band::Detected {
@@ -531,65 +534,69 @@ fn draw_stealth_hud(
         };
 
         // 1. Directional detection indicator on a 96px ring around the center crosshair.
-        let to_npc = world_pos - eye;
-        let dx = to_npc.dot(right);
-        let dy = to_npc.dot(fwd);
-        let theta = dx.atan2(dy);
-        let radius = 96.0;
-        let bar_w = 6.0;
-        let bar_h = 14.0 + 22.0 * fill;
-        let cx = size.x * 0.5 + theta.sin() * radius - bar_w * 0.5;
-        let cy = size.y * 0.5 - theta.cos() * radius - bar_h * 0.5;
-        let dir_ent = commands
-            .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(cx),
-                    top: Val::Px(cy),
-                    width: Val::Px(bar_w),
-                    height: Val::Px(bar_h),
-                    ..default()
-                },
-                BackgroundColor(color),
-                UiTransform::from_rotation(Rot2::radians(theta)),
-                Pickable::IGNORE,
-            ))
-            .id();
-        spawned.push(dir_ent);
+        if show_ring {
+            let to_npc = world_pos - eye;
+            let dx = to_npc.dot(right);
+            let dy = to_npc.dot(fwd);
+            let theta = dx.atan2(dy);
+            let radius = 96.0;
+            let bar_w = 6.0;
+            let bar_h = 14.0 + 22.0 * fill;
+            let cx = size.x * 0.5 + theta.sin() * radius - bar_w * 0.5;
+            let cy = size.y * 0.5 - theta.cos() * radius - bar_h * 0.5;
+            let dir_ent = commands
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(cx),
+                        top: Val::Px(cy),
+                        width: Val::Px(bar_w),
+                        height: Val::Px(bar_h),
+                        ..default()
+                    },
+                    BackgroundColor(color),
+                    UiTransform::from_rotation(Rot2::radians(theta)),
+                    Pickable::IGNORE,
+                ))
+                .id();
+            spawned.push(dir_ent);
+        }
 
         // 2. Overhead filling suspicion bar when the NPC is on-screen.
-        if let Some((s, true)) = on_screen(cam, ct, size, at) {
-            if (0.0..=1.0).contains(&s.x) && (0.0..=1.0).contains(&s.y) {
-                let track_w = 40.0;
-                let track_h = 5.0;
-                let px = s.x * size.x - track_w * 0.5;
-                let py = s.y * size.y + 4.0;
-                let bar_ent = commands
-                    .spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(px),
-                            top: Val::Px(py),
-                            width: Val::Px(track_w),
-                            height: Val::Px(track_h),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)),
-                        Pickable::IGNORE,
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
+        if show_overhead {
+            if let Some((s, true)) = on_screen(cam, ct, size, at) {
+                if (0.0..=1.0).contains(&s.x) && (0.0..=1.0).contains(&s.y) {
+                    let track_w = 40.0;
+                    let track_h = 5.0;
+                    let px = s.x * size.x - track_w * 0.5;
+                    let py = s.y * size.y + 4.0;
+                    let bar_ent = commands
+                        .spawn((
                             Node {
-                                width: Val::Px(track_w * fill),
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(px),
+                                top: Val::Px(py),
+                                width: Val::Px(track_w),
                                 height: Val::Px(track_h),
                                 ..default()
                             },
-                            BackgroundColor(color),
+                            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)),
                             Pickable::IGNORE,
-                        ));
-                    })
-                    .id();
-                spawned.push(bar_ent);
+                        ))
+                        .with_children(|p| {
+                            p.spawn((
+                                Node {
+                                    width: Val::Px(track_w * fill),
+                                    height: Val::Px(track_h),
+                                    ..default()
+                                },
+                                BackgroundColor(color),
+                                Pickable::IGNORE,
+                            ));
+                        })
+                        .id();
+                    spawned.push(bar_ent);
+                }
             }
         }
     }
@@ -692,9 +699,10 @@ fn draw(
                         continue;
                     }
                     let Some(r) = sim_ref.world.peek(detector) else { continue };
-                    let at = [r.pos[0], r.pos[1], r.pos[2] + PING_ACTOR_HEIGHT];
+                    let at = [r.pos[0], r.pos[1], r.pos[2] + HEAD_HEIGHT + HEAD_TOP + 22.0];
                     let dist = space::to_bevy(at).distance(eye);
-                    let Some(fade) = tag_fade(dist, 1200.0, 2500.0) else { continue };
+                    let max_range = fnv_sim::sofia_stealth::stealth_indicator_range();
+                    let Some(fade) = tag_fade(dist, max_range * 0.5, max_range) else { continue };
                     let Some((s, true)) = on_screen(cam, ct, size, at) else { continue };
                     if !(0.0..=1.0).contains(&s.x) || !(0.0..=1.0).contains(&s.y) {
                         continue;
