@@ -229,7 +229,20 @@ pub fn panel_icons(hotkeys: &Hotkeys, hold: &HotkeyHold, pointed: Option<&Row>, 
 
 /// The slot whose key is held now, by the player's bindings (keys only).
 fn held_slot(bindings: &Bindings, keys: &ButtonInput<KeyCode>) -> Option<usize> {
-    crate::hotkeys::CONTROLS.iter().position(|&c| bindings.get(c).key.is_some_and(|k| keys.pressed(k)))
+    if let Some(slot) = crate::hotkeys::CONTROLS
+        .iter()
+        .position(|&c| bindings.get(c).key.is_some_and(|k| keys.just_pressed(k)))
+    {
+        fnv_sim::custom_tweaks::sofia_note_input(3 + slot);
+        return Some(slot);
+    }
+    if let Some(slot) = crate::hotkeys::CONTROLS
+        .iter()
+        .position(|&c| bindings.get(c).key.is_some_and(|k| keys.pressed(k)))
+    {
+        return Some(slot);
+    }
+    (0..crate::hotkeys::SLOTS).find(|&slot| fnv_sim::custom_tweaks::sofia_input_buffered(3 + slot))
 }
 
 /// Follow the held key while the ITEMS page shows (the repair list and mod menu have the
