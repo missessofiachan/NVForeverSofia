@@ -106,6 +106,7 @@ mod desktop {
         name: Option<&str>,
         level: Option<u32>,
         hp_pct: Option<u32>,
+        caps: Option<u32>,
         weapon: Option<&str>,
         quest: Option<&str>,
         spot: Option<&str>,
@@ -118,6 +119,9 @@ mod desktop {
         let mut details = format!("{who} • Lv. {lvl}");
         if let Some(hp) = hp_pct {
             details.push_str(&format!(" • {hp}% HP"));
+        }
+        if let Some(c) = caps {
+            details.push_str(&format!(" • {c} Caps"));
         }
         if let Some(w) = weapon.filter(|s| !s.is_empty()) {
             details.push_str(&format!(" • {w}"));
@@ -156,7 +160,7 @@ mod desktop {
             return;
         }
 
-        let (name, level, hp_pct, weapon, quest, nearest) =
+        let (name, level, hp_pct, caps, weapon, quest, nearest) =
             match (script.as_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) {
                 (Some(rt), Some(sim)) => nvf_play::script::with_world(rt, sim, |rt| {
                     let g = &mut rt.game;
@@ -168,6 +172,7 @@ mod desktop {
                     } else {
                         None
                     };
+                    let caps = g.world.item_count(FormId::PLAYER_REF, FormId(0x0000_000F)).ok().map(|n| n.max(0) as u32);
                     let weapon = g
                         .weapon_equipped(FormId::PLAYER_REF)
                         .map(|id| {
@@ -196,9 +201,9 @@ mod desktop {
                         }
                         _ => None,
                     };
-                    (name, level, hp_pct, weapon, quest, nearest)
+                    (name, level, hp_pct, caps, weapon, quest, nearest)
                 }),
-                _ => (None, None, None, None, None, None),
+                _ => (None, None, None, None, None, None, None),
             };
 
         let (spot, wasteland) = match (streamer.as_ref(), world.as_ref(), cam.single().ok()) {
@@ -232,6 +237,7 @@ mod desktop {
             name.as_deref(),
             level,
             hp_pct,
+            caps,
             weapon.as_deref(),
             quest.as_deref(),
             spot.as_deref(),
@@ -268,13 +274,14 @@ mod desktop {
                     Some("Sofia"),
                     Some(12),
                     Some(87),
+                    Some(450),
                     Some("9mm Pistol"),
                     Some("Back in the Saddle"),
                     Some("Goodsprings"),
                     Some("Mojave Wasteland"),
                 ),
                 (
-                    "Sofia • Lv. 12 • 87% HP • 9mm Pistol".into(),
+                    "Sofia • Lv. 12 • 87% HP • 450 Caps • 9mm Pistol".into(),
                     "Quest: Back in the Saddle • Goodsprings (Mojave Wasteland)".into(),
                 )
             );
@@ -283,6 +290,7 @@ mod desktop {
                     Some("Sofia"),
                     Some(20),
                     Some(100),
+                    None,
                     None,
                     None,
                     Some("Megaton"),
