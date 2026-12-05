@@ -153,6 +153,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Objective markers** (`objective-markers`, `objective-marker-distance`, `objective-marker-fade`): Fallout 4/76/Skyrim-style floating in-world diamonds over active quest targets in your current place, with optional distance readout and configurable fade distance (`Unlimited` or `1500`–`12000` units).
 - **Max humanoid companions** (`max-humanoid-companions`): `1 (Vanilla)`, `2`, `3`, `4`, `6`, or `Unlimited` humanoid companions in your party at once.
 - **Max pet companions** (`max-pet-companions`): `1 (Vanilla)`, `2`, or `Unlimited` non-humanoid/pet companions (ED-E, Rex, etc.) in your party at once.
+- **Companion revive (Last Stand)** (`sofia-companion-revive`): Instead of dying immediately, a living humanoid companion rushes to revive you using the co-op Downed UI (press `E` to take over & revive; Game Over if your companion dies).
 - **Cell respawn hours** (`cell-respawn-hours`): Override `iHoursToRespawnCell` (`Default`, `1h`, `2h`, `6h`, `12h`, `24h`, `48h`, `72h`).
 - **All cells reset** (`all-cells-reset`): Ignores Encounter Zone *Never Resets* flags so every cell can reset on your respawn timer.
 - **All world loot respawns** (`all-loot-respawns`): Respawns all non-merchant containers and picked-up loose world items when a cell resets.
@@ -171,7 +172,9 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Armor & body over-penetration** (`sofia-overpenetration`, `overpen-max-targets`): Kinetic/DT/body-resistance pass-through with damage & velocity decay, exit deflection, Hollow Point non-penetration, and double-hit prevention.
 
 ### Gameplay → Sofia Stealth
-- **Detection indicators above heads** (`sofia-stealth-indicators`): Ubisoft-style directional detection ring around the crosshair (pointing toward NPCs spotting you, shifting white → amber → red) plus overhead filling suspicion bars and `?` / `!` icons above visible NPCs.
+- **Detection indicators above heads** (`sofia-stealth-indicators`, `sofia-stealth-indicator-range`): Overhead filling suspicion bars and `?` / `!` icons above visible NPCs, with configurable range (`Perception` or fixed distance).
+- **Directional detection ring** (`sofia-stealth-dir-ring`): Ubisoft-style directional detection ring around the crosshair pointing toward NPCs spotting you (shifting white → amber → red).
+- **Impact / distraction lures** (`sofia-stealth-lures`): Shooting walls or surfaces draws the nearest unaware guard toward the impact point (radius scaled by weapon/projectile energy) instead of your position.
 - **Peripheral vision & darkness stealth** (`sofia-stealth-vision`, `sofia-stealth-fov`, `sofia-stealth-detection-time`): Non-linear peripheral vision cone (`75°`–`130°`), darkness/crouch/motion sight scaling, and configurable base detection time (`0.4s`–`2.5s`).
 - **Action suspicion multipliers** (`sofia-stealth-actions`): Drawn weapons (`1.75x`), dragging bodies (`2.5x`), and recent shots (`3.0x`) speed up NPC detection.
 - **Wall-attenuated hearing & sound error** (`sofia-stealth-hearing`): Walls muffle sound (`0.4x`), faint sounds trigger a glance instead of full alert, and distant sounds have location error.
@@ -186,7 +189,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 - **Think budget / frame** (`sofia-ai-budget`): `Unlimited`, `8`, `16`, `32` — caps expensive navmesh/raycast tactical searches per frame for smooth frame times in large battles.
 - **Sight ray budget** (`sofia-sight-budget`): `256`, `512`, `1024` — configurable line-of-sight physics raycast budget per detection round.
 - **Tactical cover reload** (`sofia-cover-reload`): NPCs reload early (`< 35%` mag) while tucked behind cover or out of sight instead of peeking empty.
-- **Bullet suppression & pinning** (`sofia-suppression`): Incoming fire and hits build a decaying `0–100` suppression meter that pins enemies in cover longer and widens aim spread.
+- **Bullet suppression & pinning** (`sofia-suppression`): Incoming fire, hits, and near-miss cover impacts build a decaying `0–100` suppression meter that forces peeking enemies back into cover, pins them longer, and widens aim spread.
 - **Unseen-sniper scatter** (`sofia-sniper-scatter`): Sneak/distant kills alert nearby comrades to avoid the corpse killzone and scramble into cover facing the estimated shot lane (`±20°` uncertainty).
 - **Sight-occluded flanking** (`sofia-occluded-flank`): Flankers evaluate multiple candidate angles and prefer positions hidden from the player's line of sight.
 - **Adapt to player playstyle** (`sofia-playstyle-adapt`): Rolling dossier (`sniper`, `stealth`, `rusher`, `explosive`) — enemies spread wider vs snipers/explosives and kite further back vs melee/shotgun rushers.
