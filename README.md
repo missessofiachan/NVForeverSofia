@@ -211,3 +211,11 @@ To compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20
 ```bash
 ./build-and-install.sh
 ```
+
+## Discord Rich Presence
+
+Desktop builds automatically publish live Rich Presence to Discord (when running locally):
+
+- **Details:** `{name} • Lv. {level} • {hp}% HP • {weapon}` (or `In Menus` before a save is loaded)
+- **State:** `{spot} ({wasteland})` — interior cell name, exterior cell name, or nearest map marker alongside the current worldspace (supports TTW worldspaces such as Mojave Wasteland and Capital Wasteland)
+- **Timestamps:** elapsed session time
