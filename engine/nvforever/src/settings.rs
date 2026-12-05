@@ -1457,8 +1457,8 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         Setting {
             key: "sofia-stealth-difficulty",
             group: GROUP_WORLD,
-            label: "Stealth difficulty",
-            note: "Scales how far NPCs can see and hear you and how fast they spot you (Vanilla = 1.0x default, Forgiving = 0.75x/0.7x, Tactical = 1.25x/1.35x, Hardcore = 1.5x/1.75x).",
+            label: "Stealth difficulty preset",
+            note: "Preset for NPC sight distance, hearing distance, and spot speed (Vanilla = 1.0x default, Forgiving = 0.75x/0.7x, Tactical = 1.25x/1.35x, Hardcore = 1.5x/1.75x). Tweaking any slider below switches to Custom.",
             switches: "",
             get: |_| false,
             set: |_, _| {},
@@ -1471,12 +1471,7 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
                 "Tactical".to_string(),
                 "Hardcore".to_string(),
             ],
-            chosen: |_| match fnv_sim::sofia_stealth::stealth_difficulty() {
-                1 => "Forgiving".to_string(),
-                2 => "Tactical".to_string(),
-                3 => "Hardcore".to_string(),
-                _ => "Vanilla".to_string(),
-            },
+            chosen: |_| fnv_sim::sofia_stealth::stealth_difficulty_name().to_string(),
             pick: |_, name| {
                 let v = match name.trim() {
                     "Forgiving" => 1,
@@ -1487,20 +1482,143 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
                 fnv_sim::sofia_stealth::set_stealth_difficulty(v);
                 true
             },
-            save: |_| match fnv_sim::sofia_stealth::stealth_difficulty() {
-                1 => "Forgiving".to_string(),
-                2 => "Tactical".to_string(),
-                3 => "Hardcore".to_string(),
-                _ => "Vanilla".to_string(),
-            },
+            save: |_| fnv_sim::sofia_stealth::stealth_difficulty_name().to_string(),
             load: |_, name| {
-                let v = match name.trim() {
-                    "Forgiving" => 1,
-                    "Tactical" => 2,
-                    "Hardcore" => 3,
-                    _ => 0,
-                };
-                fnv_sim::sofia_stealth::set_stealth_difficulty(v);
+                match name.trim() {
+                    "Vanilla" => fnv_sim::sofia_stealth::set_stealth_difficulty(0),
+                    "Forgiving" => fnv_sim::sofia_stealth::set_stealth_difficulty(1),
+                    "Tactical" => fnv_sim::sofia_stealth::set_stealth_difficulty(2),
+                    "Hardcore" => fnv_sim::sofia_stealth::set_stealth_difficulty(3),
+                    _ => {} // Custom: individual multipliers load themselves
+                }
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    const STEALTH_DIST_MULTS: &[(&str, f32)] = &[
+        ("0.5x", 0.50),
+        ("0.75x", 0.75),
+        ("1.0x", 1.00),
+        ("1.25x", 1.25),
+        ("1.5x", 1.50),
+        ("2.0x", 2.00),
+    ];
+    const STEALTH_SPOT_MULTS: &[(&str, f32)] = &[
+        ("0.5x", 0.50),
+        ("0.7x", 0.70),
+        ("1.0x", 1.00),
+        ("1.35x", 1.35),
+        ("1.75x", 1.75),
+        ("2.5x", 2.50),
+    ];
+
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-sight-mult",
+            group: GROUP_WORLD,
+            label: "NPC sight distance",
+            note: "Multiplier on how far NPCs can spot you visually (1.0x = Vanilla).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| STEALTH_DIST_MULTS.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let v = fnv_sim::sofia_stealth::stealth_sight_mult();
+                STEALTH_DIST_MULTS
+                    .iter()
+                    .min_by(|a, b| (a.1 - v).abs().total_cmp(&(b.1 - v).abs()))
+                    .map_or("1.0x", |(n, _)| *n)
+                    .to_string()
+            },
+            pick: |_, name| {
+                let v = STEALTH_DIST_MULTS.iter().find(|(n, _)| *n == name.trim()).map_or(1.0, |(_, x)| *x);
+                fnv_sim::sofia_stealth::set_stealth_sight_mult(v);
+                true
+            },
+            save: |_| format!("{:.2}", fnv_sim::sofia_stealth::stealth_sight_mult()),
+            load: |_, name| {
+                let v = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(1.0);
+                fnv_sim::sofia_stealth::set_stealth_sight_mult(v);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-hear-mult",
+            group: GROUP_WORLD,
+            label: "NPC hearing distance",
+            note: "Multiplier on how far NPCs can hear your footsteps, shots, and noises (1.0x = Vanilla).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| STEALTH_DIST_MULTS.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let v = fnv_sim::sofia_stealth::stealth_hear_mult();
+                STEALTH_DIST_MULTS
+                    .iter()
+                    .min_by(|a, b| (a.1 - v).abs().total_cmp(&(b.1 - v).abs()))
+                    .map_or("1.0x", |(n, _)| *n)
+                    .to_string()
+            },
+            pick: |_, name| {
+                let v = STEALTH_DIST_MULTS.iter().find(|(n, _)| *n == name.trim()).map_or(1.0, |(_, x)| *x);
+                fnv_sim::sofia_stealth::set_stealth_hear_mult(v);
+                true
+            },
+            save: |_| format!("{:.2}", fnv_sim::sofia_stealth::stealth_hear_mult()),
+            load: |_, name| {
+                let v = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(1.0);
+                fnv_sim::sofia_stealth::set_stealth_hear_mult(v);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-stealth-spot-mult",
+            group: GROUP_WORLD,
+            label: "NPC spot speed",
+            note: "Multiplier on how quickly NPCs visually detect you (1.0x = Vanilla; lower = slower to spot, higher = faster).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| STEALTH_SPOT_MULTS.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let v = fnv_sim::sofia_stealth::stealth_spot_mult();
+                STEALTH_SPOT_MULTS
+                    .iter()
+                    .min_by(|a, b| (a.1 - v).abs().total_cmp(&(b.1 - v).abs()))
+                    .map_or("1.0x", |(n, _)| *n)
+                    .to_string()
+            },
+            pick: |_, name| {
+                let v = STEALTH_SPOT_MULTS.iter().find(|(n, _)| *n == name.trim()).map_or(1.0, |(_, x)| *x);
+                fnv_sim::sofia_stealth::set_stealth_spot_mult(v);
+                true
+            },
+            save: |_| format!("{:.2}", fnv_sim::sofia_stealth::stealth_spot_mult()),
+            load: |_, name| {
+                let v = name.trim().trim_end_matches('x').parse::<f32>().unwrap_or(1.0);
+                fnv_sim::sofia_stealth::set_stealth_spot_mult(v);
                 true
             },
             ask_keep: false,

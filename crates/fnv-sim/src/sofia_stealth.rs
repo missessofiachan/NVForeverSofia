@@ -22,23 +22,65 @@ static STEALTH_INDICATORS: AtomicBool = AtomicBool::new(false);
 static STEALTH_DIR_RING: AtomicBool = AtomicBool::new(false);
 static STEALTH_INDICATOR_RANGE: AtomicU32 = AtomicU32::new(2500);
 static STEALTH_LURES: AtomicBool = AtomicBool::new(false);
-/// 0 = Vanilla (default), 1 = Forgiving, 2 = Tactical, 3 = Hardcore.
-static STEALTH_DIFFICULTY: AtomicU32 = AtomicU32::new(0);
+/// Individual stealth difficulty multipliers (default 1.0 = Vanilla).
+static STEALTH_SIGHT_MULT: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+static STEALTH_HEAR_MULT: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+static STEALTH_SPOT_MULT: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
 
-pub fn stealth_difficulty() -> u32 {
-    STEALTH_DIFFICULTY.load(Ordering::Relaxed).min(3)
+pub fn stealth_sight_mult() -> f32 {
+    f32::from_bits(STEALTH_SIGHT_MULT.load(Ordering::Relaxed)).clamp(0.25, 3.0)
 }
+pub fn set_stealth_sight_mult(v: f32) {
+    STEALTH_SIGHT_MULT.store(v.clamp(0.25, 3.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn stealth_hear_mult() -> f32 {
+    f32::from_bits(STEALTH_HEAR_MULT.load(Ordering::Relaxed)).clamp(0.25, 3.0)
+}
+pub fn set_stealth_hear_mult(v: f32) {
+    STEALTH_HEAR_MULT.store(v.clamp(0.25, 3.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn stealth_spot_mult() -> f32 {
+    f32::from_bits(STEALTH_SPOT_MULT.load(Ordering::Relaxed)).clamp(0.25, 3.0)
+}
+pub fn set_stealth_spot_mult(v: f32) {
+    STEALTH_SPOT_MULT.store(v.clamp(0.25, 3.0).to_bits(), Ordering::Relaxed);
+}
+
+/// Apply a stealth difficulty preset (`0` = Vanilla, `1` = Forgiving, `2` = Tactical, `3` = Hardcore).
 pub fn set_stealth_difficulty(level: u32) {
-    STEALTH_DIFFICULTY.store(level.min(3), Ordering::Relaxed);
-}
-/// Returns `(sight_dist_mult, hear_dist_mult, spot_speed_mult)` for the current stealth difficulty.
-pub fn stealth_difficulty_mults() -> (f32, f32, f32) {
-    match stealth_difficulty() {
+    let (s, h, p) = match level {
         1 => (0.75, 0.75, 0.70), // Forgiving
         2 => (1.25, 1.25, 1.35), // Tactical
         3 => (1.50, 1.50, 1.75), // Hardcore
         _ => (1.00, 1.00, 1.00), // Vanilla (default)
+    };
+    set_stealth_sight_mult(s);
+    set_stealth_hear_mult(h);
+    set_stealth_spot_mult(p);
+}
+
+/// Return the matching preset name for the current multipliers, or `"Custom"`.
+pub fn stealth_difficulty_name() -> &'static str {
+    let (s, h, p) = stealth_difficulty_mults();
+    let eq = |a: f32, b: f32| (a - b).abs() < 0.01;
+    if eq(s, 1.00) && eq(h, 1.00) && eq(p, 1.00) {
+        "Vanilla"
+    } else if eq(s, 0.75) && eq(h, 0.75) && eq(p, 0.70) {
+        "Forgiving"
+    } else if eq(s, 1.25) && eq(h, 1.25) && eq(p, 1.35) {
+        "Tactical"
+    } else if eq(s, 1.50) && eq(h, 1.50) && eq(p, 1.75) {
+        "Hardcore"
+    } else {
+        "Custom"
     }
+}
+
+/// Returns `(sight_dist_mult, hear_dist_mult, spot_speed_mult)` for the current stealth settings.
+pub fn stealth_difficulty_mults() -> (f32, f32, f32) {
+    (stealth_sight_mult(), stealth_hear_mult(), stealth_spot_mult())
 }
 
 pub fn stealth_vision() -> bool {
