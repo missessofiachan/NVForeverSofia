@@ -1226,20 +1226,6 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
-    add_setting(
-        app,
-        Setting {
-            key: "sofia-nvg-toggle",
-            group: GROUP_WORLD,
-            label: "Night Vision toggle (N)",
-            note: "On: press Night Vision (default N, rebindable in Controls) to toggle helmet/NVG night vision anytime, standing or crouching, day or night (supports vanilla, Riot Gear, TTW, and mods).",
-            switches: "",
-            get: |_| fnv_sim::custom_tweaks::sofia_nvg_toggle(),
-            set: |_, on| fnv_sim::custom_tweaks::set_sofia_nvg_toggle(on),
-            slider: None,
-        },
-    );
-
     const INPUT_BUFFER_CHOICES: &[(&str, u32)] = &[("Off", 0), ("80 ms", 80), ("120 ms", 120)];
     add_choice_list(
         app,
@@ -2238,43 +2224,6 @@ fn tick_sofia_no_world_borders(mut phys: Option<ResMut<nvf_play::phys::PhysState
 
 /// Runtime system for `sofia-subtick-aim`: tracks per-frame camera `(yaw, pitch)` delta so
 /// `combat.rs` can compensate for half-frame mouse flick quantization on shot frames.
-/// Runtime system for `sofia-nvg-toggle`: press `Control::NightVision` (default `N`) to
-/// toggle helmet/NVG night vision anytime, standing or crouching, day or night.
-fn tick_sofia_nvg(
-    input: nvf_play::bindings::ControlInput,
-    world: Option<Res<crate::world::WorldData>>,
-    mut mods: Option<ResMut<crate::imagespace::ScreenModifiers>>,
-    mut state: Local<(Option<Option<u32>>, bool, bool)>,
-) {
-    if !fnv_sim::custom_tweaks::sofia_nvg_toggle() {
-        if state.1 {
-            state.1 = false;
-            if let (Some(Some(imad)), Some(mods)) = (state.0, mods.as_deref_mut()) {
-                mods.hold(imad, false);
-            }
-        }
-        state.2 = false;
-        return;
-    }
-    let pressed = input.pressed(nvf_play::bindings::Control::NightVision);
-    let just_pressed = pressed && !state.2;
-    state.2 = pressed;
-    if just_pressed {
-        state.1 = !state.1;
-    } else {
-        return;
-    }
-    let Some(world) = world else { return };
-    let imad = *state.0.get_or_insert_with(|| {
-        ["NVDLC04RiotGearHelmetISFX", "NVDLC04EliteRiotGearISFX", "NightScopeISFX", "NightVisionISFX"]
-            .into_iter()
-            .find_map(|edid| fnv_world::image_modifier::find_image_modifier(world.lo, world.schema, edid))
-    });
-    if let (Some(imad), Some(mods)) = (imad, mods.as_deref_mut()) {
-        mods.hold(imad, state.1);
-    }
-}
-
 fn tick_sofia_subtick_aim(
     player: Option<Res<nvf_play::player::Player>>,
     mut prev: Local<Option<(f32, f32)>>,
@@ -2425,7 +2374,7 @@ pub fn register(app: &mut App) {
     // Custom gameplay tweaks: cell respawn hours, enemy spawn count multiplier,
     // enemy HP multiplier, and enemy damage multiplier.
     register_custom_gameplay_tweaks(app);
-    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures, tick_sofia_subtick_aim, tick_sofia_nvg, tick_sofia_no_world_borders));
+    app.add_systems(Update, (tick_sofia_bullet_time, tick_sofia_group_loot, tick_sofia_companion_revive, tick_sofia_stealth_lures, tick_sofia_subtick_aim, tick_sofia_no_world_borders));
     // The resolution first, then full screen [owner 2026-10-18].
     register_window_display(app);
     if has_body {
