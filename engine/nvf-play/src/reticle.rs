@@ -788,24 +788,19 @@ fn draw(
     let third = control.as_ref().is_some_and(|c| c.third_person_view());
     let view_hidden = tweaks.as_ref().is_some_and(|t| if third { t.hide_crosshair_third } else { t.hide_crosshair_first });
     let gap = spread.max(CROSS_REST);
+    let scale = fnv_sim::custom_tweaks::crosshair_scale() as f32 / 100.0;
     for (b, mut v, mut node, mut image) in &mut bars {
         v.set_if_neq(show(!view_hidden && !locks.movement && !aimed && cross));
         if image.color != colour {
             image.color = colour;
         }
         if cross {
-            place(&mut node, bar_rect(b.dir, gap));
+            let r = bar_rect(b.dir, gap);
+            place(&mut node, Rect::from_corners(r.min * scale, r.max * scale));
         }
     }
-    let dot_hit = fnv_sim::custom_tweaks::raycast_crosshair_dot()
-        && !view_hidden
-        && !locks.movement
-        && (target.0.is_some() || foe || bar.as_ref().is_some_and(|b| b.0.is_some()));
-    for (mut v, mut bg) in &mut dots {
-        v.set_if_neq(show(dot_hit));
-        if bg.0 != colour {
-            bg.0 = colour;
-        }
+    for (mut v, _) in &mut dots {
+        v.set_if_neq(Visibility::Hidden);
     }
     let shift = (*spread - TIP).max(0.0);
     for (c, mut v, mut node, image) in &mut crosses {

@@ -46,7 +46,6 @@ static SOFIA_BULLET_TIME: AtomicBool = AtomicBool::new(false);
 static SOFIA_BULLET_TIME_SPEED: AtomicU32 = AtomicU32::new(25); // percent (10..=50)
 static SOFIA_BULLET_TIME_DRAIN: AtomicU32 = AtomicU32::new(20); // AP per real second (0 = Free)
 static SOFIA_BULLET_TIME_KEY: AtomicU32 = AtomicU32::new(0); // 0=B, 1=Mouse 4, 2=Mouse 5, 3=Left Alt, 4=Caps Lock, 5=X, 6=C
-static SOFIA_RAYCAST_DOT: AtomicBool = AtomicBool::new(false);
 static SOFIA_OBJECTIVE_MARKERS: AtomicBool = AtomicBool::new(false);
 static SOFIA_AI_SKILL_DIFFICULTY: AtomicU32 = AtomicU32::new(2); // 0=Very Easy..4=Very Hard (2=Normal)
 static SOFIA_TACTICAL_APPROACH: AtomicBool = AtomicBool::new(false);
@@ -989,12 +988,14 @@ pub fn set_bullet_time_key(k: u32) {
     SOFIA_BULLET_TIME_KEY.store(k.min(6), Ordering::Relaxed);
 }
 
-pub fn raycast_crosshair_dot() -> bool {
-    SOFIA_RAYCAST_DOT.load(Ordering::Relaxed)
+static SOFIA_CROSSHAIR_SCALE_PCT: AtomicU32 = AtomicU32::new(100);
+
+pub fn crosshair_scale() -> u32 {
+    SOFIA_CROSSHAIR_SCALE_PCT.load(Ordering::Relaxed).clamp(50, 200)
 }
 
-pub fn set_raycast_crosshair_dot(on: bool) {
-    SOFIA_RAYCAST_DOT.store(on, Ordering::Relaxed);
+pub fn set_crosshair_scale(pct: u32) {
+    SOFIA_CROSSHAIR_SCALE_PCT.store(pct.clamp(50, 200), Ordering::Relaxed);
 }
 
 static SOFIA_BULLET_TIME_ACTIVE_PCT: AtomicU32 = AtomicU32::new(100);

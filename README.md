@@ -149,7 +149,7 @@ Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Su
 ### Gameplay → Sofia Gameplay
 - **Group loot** (`group-loot`, `group-loot-range`): Looking at a dead corpse and pressing `T` gathers loot from all dead actor corpses (strictly corpses only, never containers) within range (`250`–`1500` units, default `500`) into that corpse and opens its loot menu. Pressing `T` anywhere else opens **Wait** normally.
 - **Bullet time** (`bullet-time`, `bullet-time-speed`, `bullet-time-drain` + `Controls → Movement → Bullet Time`): Rebindable control (supports any keyboard key, Mouse 4/5, or gamepad button) to slow world speed (`10%`–`50%`, default `25%`) while spending configurable AP per real second (`Free`–`40 AP/s`, default `20 AP/s`).
-- **Raycast crosshair dot** (`raycast-crosshair-dot`): Optional 4×4 center dot while the centre ray hits a target.
+- **Dynamic crosshair scale** (`crosshair-scale`): Scales the dynamic crosshair size (`50%`–`200%`, default `100%`).
 - **Objective markers** (`objective-markers`, `objective-marker-distance`, `objective-marker-fade`): Fallout 4/76/Skyrim-style floating in-world diamonds over active quest targets in your current place, with optional distance readout and configurable fade distance (`Unlimited` or `1500`–`12000` units).
 - **Max humanoid companions** (`max-humanoid-companions`): `1 (Vanilla)`, `2`, `3`, `4`, `6`, or `Unlimited` humanoid companions in your party at once.
 - **Max pet companions** (`max-pet-companions`): `1 (Vanilla)`, `2`, or `Unlimited` non-humanoid/pet companions (ED-E, Rex, etc.) in your party at once.

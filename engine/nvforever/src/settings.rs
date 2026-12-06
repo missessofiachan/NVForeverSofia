@@ -980,17 +980,47 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
-    add_setting(
+    const CROSSHAIR_SCALE_CHOICES: &[(&str, u32)] = &[
+        ("50%", 50),
+        ("75%", 75),
+        ("100%", 100),
+        ("125%", 125),
+        ("150%", 150),
+        ("175%", 175),
+        ("200%", 200),
+    ];
+    add_choice_list(
         app,
         Setting {
-            key: "raycast-crosshair-dot",
+            key: "crosshair-scale",
             group: GROUP_WORLD,
-            label: "Raycast crosshair dot",
-            note: "On: shows a small dot while the centre ray hits a target.",
+            label: "Dynamic crosshair scale",
+            note: "Scales the dynamic crosshair size (50%-200%, default 100%).",
             switches: "",
-            get: |_| fnv_sim::custom_tweaks::raycast_crosshair_dot(),
-            set: |_, on| fnv_sim::custom_tweaks::set_raycast_crosshair_dot(on),
+            get: |_| false,
+            set: |_, _| {},
             slider: None,
+        },
+        ChoiceList {
+            names: |_| CROSSHAIR_SCALE_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::crosshair_scale();
+                CROSSHAIR_SCALE_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| *n).unwrap_or("100%").to_string()
+            },
+            pick: |_, name| {
+                let val = CROSSHAIR_SCALE_CHOICES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v).unwrap_or(100);
+                fnv_sim::custom_tweaks::set_crosshair_scale(val);
+                true
+            },
+            save: |_| fnv_sim::custom_tweaks::crosshair_scale().to_string(),
+            load: |_, s| {
+                if let Ok(v) = s.trim().parse::<u32>() {
+                    fnv_sim::custom_tweaks::set_crosshair_scale(v);
+                    return true;
+                }
+                false
+            },
+            ask_keep: false,
         },
     );
 
