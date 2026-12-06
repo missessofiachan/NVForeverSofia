@@ -539,9 +539,12 @@ pub fn bar_rect(dir: Vec2, gap: f32) -> Rect {
 
 fn place(node: &mut Node, r: Rect) {
     let (left, top) = (crate::interface::u(r.min.x), crate::interface::u(r.min.y));
-    if node.left != left || node.top != top {
+    let (width, height) = (crate::interface::u(r.width()), crate::interface::u(r.height()));
+    if node.left != left || node.top != top || node.width != width || node.height != height {
         node.left = left;
         node.top = top;
+        node.width = width;
+        node.height = height;
     }
 }
 
