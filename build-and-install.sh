@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+cd "$(dirname "$(readlink -f "$0")")"
+
 # Native Linux build for Core Ultra 7 265K (20 cores) / 32GB RAM / RTX 4080 Super
 export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=native -C linker=clang -C link-arg=-fuse-ld=mold"
 DEST="/var/mnt/nvme-game-1/nvfor"
