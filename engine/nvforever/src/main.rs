@@ -2314,7 +2314,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         settings::frame_generation_after_ini(args.frame_generation.unwrap_or_default(), ini.as_deref(), given.as_ref())
     };
     dlss::set_frame_generation_at_start(start_frame_generation == frame_gen::FrameGenKind::Dlss);
-    if startup.loads_streamline() {
+    if (!cfg!(target_os = "linux") || std::env::var("NVF_DLSS").is_ok_and(|v| v == "1")) && startup.loads_streamline() {
         app.add_plugins(dlss::DlssInitPlugin);
     }
     let default_plugins = DefaultPlugins
