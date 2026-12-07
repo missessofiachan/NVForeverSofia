@@ -89,6 +89,7 @@ pub(crate) fn cache_controls(
     };
     let path = home.cache().join("navmesh.sqlite");
     if !task.initialized {
+        ui.entries = home.cache_entries().into_iter().map(|(k, s)| (k.label(), s)).collect();
         match fnv_nav::cache::size(&path) {
             Ok(size) => {
                 ui.size_bytes = size;
@@ -138,6 +139,7 @@ pub(crate) fn cache_controls(
             Ok(NavCacheOutcome::Cancelled) => ui.status = "Build cancelled; the existing cache was kept.".into(),
             Err(error) => ui.status = format!("Navmesh cache operation failed: {error}"),
         }
+        ui.entries = home.cache_entries().into_iter().map(|(k, s)| (k.label(), s)).collect();
         match fnv_nav::cache::size(&path) {
             Ok(size) => ui.size_bytes = size,
             Err(error) => ui.status = format!("{} Cache size could not be read: {error}", ui.status),

@@ -635,6 +635,10 @@ struct Args {
     /// `[Settings] cpu-cache-placement` for this run; without either, `auto`.
     #[arg(long, value_enum)]
     cpu_cache_placement: Option<cpu_placement::Mode>,
+    /// Hybrid P-core / E-core worker sizing (`auto`, `p-cores`, `all-cores`, `off`).
+    /// Wins over `NVF_HYBRID_CPU_MODE` and `[Settings] hybrid-cpu-mode` for this run.
+    #[arg(long, value_enum)]
+    hybrid_cpu_mode: Option<cpu_placement::HybridMode>,
     /// Show the frame rate counter, the performance overlay (perf_overlay/; a switch on the
     /// settings page too, its rows as the settings give them). Once any setting is saved, NVForever.ini's Frame rate counter
     /// switch wins over this flag, as for every switch.
@@ -1485,7 +1489,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     // On a processor with L3 domains of different sizes, the game's threads on the largest
     // (cpu_placement.rs): before any thread pool or other thread starts, so all of them
     // start there. Logged once the log is up.
-    let mut cpu_placed = cpu_placement::place(args.cpu_cache_placement);
+    let mut cpu_placed = cpu_placement::place(args.cpu_cache_placement, args.hybrid_cpu_mode);
     // Rayon's global pool (the load-time data building) with the same budget, before its
     // first use (#3148).
     cpu_placed.size_rayon();
@@ -1694,6 +1698,12 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     } else {
         fnv_install::EngineHome::user().map(|home| home.cache().join("esm-index"))
     };
+    let nif_cache_dir = if stock_benchmark {
+        None
+    } else {
+        fnv_install::EngineHome::user().map(|home| home.cache().join("prepared-nif"))
+    };
+    nvf_assets::model::set_prepared_nif_cache_dir(nif_cache_dir);
     let launcher_layers: Vec<PathBuf> = if mo2.is_some() {
         Vec::new()
     } else if !args.mod_layers.is_empty() {

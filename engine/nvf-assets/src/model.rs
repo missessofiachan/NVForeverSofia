@@ -1708,8 +1708,9 @@ impl ModelCtx<'_> {
             }
             None => true,
         });
-        // After the work done is collected: its textures are all in the shared list.
-        self.textures.take_workers(&mut self.images, now);
+        // After the work done is collected: ingest completed textures within the frame budget.
+        let tex_budget = budget.map(|b| b.saturating_sub(t0.elapsed()));
+        self.textures.take_workers_budgeted(&mut self.images, now, tex_budget);
         let mut n = 0;
         let keys: Vec<String> = self.cache.fetched.keys().cloned().collect();
         for key in keys {
@@ -1779,21 +1780,59 @@ fn prepare_into(sink: &mut impl ModelSink, path: &str, keep_cpu: bool, first_per
     crate::guard::guarded(|| prepare_unguarded(sink, path, keep_cpu, first_person, swaps, false, None))
 }
 
+static PREPARED_NIF_CACHE_DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+
+/// Configure the persistent prepared-NIF disk cache directory (Phase 7). Call once at startup.
+pub fn set_prepared_nif_cache_dir(dir: Option<std::path::PathBuf>) {
+    let _ = PREPARED_NIF_CACHE_DIR.set(dir);
+}
+
+fn nif_source_meta(vfs: &fnv_vfs::Vfs, path: &str) -> Option<(Vec<u8>, u64, Option<u128>, String)> {
+    let src = if let Some(loose) = vfs.loose_path(path) {
+        loose
+    } else {
+        let name = vfs.source_of(path)?;
+        vfs.archive_path(name)?.to_path_buf()
+    };
+    let meta = std::fs::metadata(&src).ok()?;
+    let modified_ns = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos());
+    let src_bytes = src.as_os_str().as_encoded_bytes().to_vec();
+    Some((src_bytes, meta.len(), modified_ns, fnv_vfs::normalize(path)))
+}
+
 fn prepare_unguarded(sink: &mut impl ModelSink, path: &str, keep_cpu: bool, first_person: bool, swaps: &[AltTexture], attachments: bool, external: Option<&Clip>) -> Result<PreparedModel, String> {
     let game = sink.data().clone();
     // Where this file's time goes, for the exit's summary (#3149).
     let mut timed = crate::load_times::Timed::start(&crate::load_times::DRAWN);
-    let bytes = game.read(path).ok_or("not in any archive")?;
-    timed.read();
-    let schema = game.schema.clone();
-    let file = NifFile::parse(&bytes, Some(&schema)).map_err(|e| e.to_string())?;
-    timed.parsed();
-    if file.size_table_ignored {
-        // Its size table is wrong; the blocks were split by decoding them (#3198).
-        bevy::log::info!("model: {path}: its block-size table does not fit its blocks; read block by block");
-    }
-    let dec = Decoded::new(&file, &bytes, &schema);
-    timed.decoded();
+    let cache_dir = PREPARED_NIF_CACHE_DIR.get().and_then(|d| d.as_deref());
+    let source_meta = cache_dir.and_then(|_| nif_source_meta(&game.vfs, path));
+    let cached = cache_dir.zip(source_meta.as_ref()).and_then(|(dir, (src, sz, mtime, norm))| {
+        let key = fnv_nif::cache::SourceKey { source_path: src, source_size: *sz, modified_ns: *mtime, entry_path: norm };
+        fnv_nif::cache::load(dir, &key)
+    });
+    let (file, dec) = if let Some((file, dec)) = cached {
+        timed.read();
+        timed.parsed();
+        timed.decoded();
+        (file, dec)
+    } else {
+        let bytes = game.read(path).ok_or("not in any archive")?;
+        timed.read();
+        let schema = game.schema.clone();
+        let file = NifFile::parse(&bytes, Some(&schema)).map_err(|e| e.to_string())?;
+        timed.parsed();
+        if file.size_table_ignored {
+            // Its size table is wrong; the blocks were split by decoding them (#3198).
+            bevy::log::info!("model: {path}: its block-size table does not fit its blocks; read block by block");
+        }
+        let dec = Decoded::new(&file, &bytes, &schema);
+        timed.decoded();
+        if let (Some(dir), Some((src, sz, mtime, norm))) = (cache_dir, source_meta.as_ref()) {
+            let key = fnv_nif::cache::SourceKey { source_path: src, source_size: *sz, modified_ns: *mtime, entry_path: norm };
+            fnv_nif::cache::store(dir, &key, bytes.len() as u64, &file, &dec);
+        }
+        (file, dec)
+    };
     let objects = scene_objects(&file, &dec);
     let by_block: HashMap<usize, &SceneObject> = objects.iter().map(|o| (o.block, o)).collect();
     let hidden_self = |b: usize| {

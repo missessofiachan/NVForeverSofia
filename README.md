@@ -12,7 +12,7 @@ An open-source, clean-room reimplementation of the **Fallout: New Vegas** engine
 - [Mods](#mods)
 - [Building from Source](#building-from-source)
 - [Sofia Fork Changes](#sofia-fork-changes)
-  - [Navmesh Cache](#navmesh-cache)
+  - [Disk Caches](#disk-caches)
   - [Runtime Performance & Physics Parallelism](#runtime-performance--physics-parallelism)
   - [Amethyst Mod Manager Support (`--amethyst`)](#amethyst-mod-manager-support---amethyst)
   - [Gameplay, Gunplay, Stealth, AI & Controls](#gameplay-gunplay-stealth-ai--controls)
@@ -113,15 +113,13 @@ cargo build --release --locked -p nvf-launcher
 
 Custom Linux mod-manager integration, world/combat/gunplay/stealth overhauls, performance tooling, and the **Sofia AI Suite** added in this fork. All gameplay settings are live-tweakable and searchable in **Pause Menu → Settings → Gameplay** and saved to `NVForever.ini`.
 
-### Navmesh Cache
+### Disk Caches
 
-Build or clear the SQLite navigation-graph cache for your saved load order from:
-- **Launcher:** `Game folder → Navmesh cache`
-- **In-Game:** `Pause Menu → Settings → Navmesh Cache` (also displays cache size)
+Inspect and manage NVForever's persistent disk caches (all stored under NVForever's own cache folder, never in `Data`):
+- **Launcher:** `Game folder → CACHE` — shows total and per-cache sizes for **Navmesh**, **Physics**, **ESM Index**, **Prepared NIFs**, **Shaders & Pipelines**, and **World LOD**, with per-cache **Clear** buttons plus **Build Navmesh Cache** / **Cancel**.
+- **In-Game:** `Pause Menu → Settings → Cache` — displays the on-disk size breakdown for all caches alongside Navmesh cache build/clear/cancel controls.
 
-Both screens show build progress and support cancellation (cancelling during graph assembly leaves the existing cache intact). The cache is stored in NVForever's own cache folder, never in `Data`.
-
-> **Note:** The navigation graph is only built for navigation features that require it. Reusing the cache can shorten those startup builds, but it is **not** a general frame-rate or FPS improvement. *(See [docs/design/navmesh.md](docs/design/navmesh.md) §1.)*
+> **Note:** Reusing disk caches can shorten startup, streaming, or navigation-graph builds, but they are **not** a general steady-state FPS guarantee. *(See [docs/design/navmesh.md](docs/design/navmesh.md) §1.)*
 
 ### Runtime Performance & Physics Parallelism
 
@@ -189,6 +187,11 @@ the background cell loader, keyed by source geometry and scale, and invalid or u
 entries fall back to normal conversion. It never writes to the game folder. Neither cache
 has a measured FPS gain yet. [observed: [physics conversion cache](crates/fnv-phys/src/convert.rs),
 [cooked-mesh cache](crates/fnv-phys/src/cache.rs), [performance handoff](docs/handoff/performance-progress.md)]
+
+Additional staged performance controls (unbenchmarked in-game until a before/after profile is recorded):
+- **Prepared-NIF disk cache:** Parsed and decoded NIFs (`>= 16 KiB`) are cached under `prepared-nif/` keyed by VFS source metadata (16 MiB entry cap, 512 MiB total budget, atomic writes, corruption fallback). [documented: [NIF cache](crates/fnv-nif/src/cache.rs)]
+- **Hybrid CPU worker sizing:** Detects P-core / E-core topology (Linux sysfs / Windows `EfficiencyClass`) and sizes Bevy/Rayon pools to P-core LPs on hybrid CPUs when `hybrid-cpu-mode` is `auto` (default) or `p-cores`. Override with `--hybrid-cpu-mode auto|p-cores|all-cores|off` or `NVF_HYBRID_CPU_MODE`. [documented: [CPU placement](engine/nvforever/src/cpu_placement.rs)]
+- **Streaming & battle budgets:** Bounds non-loading-screen physics cell insertion (`3 ms`/frame) and worker texture ingestion, caps real-time combat A\* expansions (`8k–16k` triangles), caps concurrent moving actor ragdolls (12 Off / 8 Balanced / 6 Aggressive) and active Foot IK actors (unlimited Off / 16 Balanced / 10 Aggressive), and caps global active effect particles at `2048`. [documented: [performance handoff](docs/handoff/performance-progress.md)]
 
 ### Amethyst Mod Manager Support (`--amethyst`)
 

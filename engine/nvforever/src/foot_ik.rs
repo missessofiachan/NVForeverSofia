@@ -73,6 +73,16 @@ const PROBE_DOWN: f32 = 60.0;
 /// Below this the state counts as at rest and the bones are given back.
 const REST: f32 = 0.05;
 
+/// Maximum simultaneous active Foot IK actors per simulation LOD mode (Phase 12).
+/// Player is always prioritized first, then nearest actors to the camera.
+fn foot_ik_actor_budget(sim_lod: u32) -> usize {
+    match sim_lod {
+        0 => usize::MAX,
+        2 => 10,
+        _ => 16,
+    }
+}
+
 const SIDES: [&str; 2] = ["L", "R"];
 
 #[derive(Resource)]
@@ -367,6 +377,8 @@ fn place(
         todo.push((e, rig.clone(), stands, ch.map(|c| c.key())));
     }
 
+    let ik_budget = foot_ik_actor_budget(sim_lod);
+    let mut ik_used = 0usize;
     for (root, rig, stands, key) in todo {
         let Ok(mut st) = states.get_mut(root) else { continue };
         let st = &mut *st;
@@ -376,11 +388,13 @@ fn place(
         // Actor space (the root's own frame, z up, skeleton units) to Bevy world.
         let to_world = parent * root_t.compute_affine();
         let near = cam.is_none_or(|c| crate::sim_lod::foot_ik_in_range(sim_lod, c.distance(to_world.translation.into())));
-        let active = settings.enabled && stands && near;
-        if stands && !near {
+        let within_budget = ik_used < ik_budget;
+        let active = settings.enabled && stands && near && within_budget;
+        if stands && (!near || !within_budget) {
             stats.out[3] += 1;
         }
         if active {
+            ik_used += 1;
             stats.active += 1;
         }
         if !active && st.at_rest() && st.written_body.is_none() && st.written.iter().flatten().all(Option::is_none) {

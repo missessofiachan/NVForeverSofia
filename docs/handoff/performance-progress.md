@@ -306,9 +306,17 @@ keep the dependency order and never mark work done before its checks pass.
   recast fairness, ray budget, and diagnostic parity mode are documented above. The
   focused test is blocked by the existing `discord_rpc.rs:305` test-harness compile error;
   no duplicate implementation is planned. Session todo: `physics-los-cache` (blocked).
-- [ ] **Phase 7: Prepared-NIF cache** — add worker-thread persistent caching using VFS
-  source metadata, bounded storage, corruption fallback, and small-asset bypass. Session
-  todo: `prepared-nif-disk-cache`.
+- [x] **Phase 7: Prepared-NIF cache** — `crates/fnv-nif/src/cache.rs` implements a
+  versioned, FNV-1a checksummed binary disk cache for `(NifFile, Decoded)` keyed by VFS
+  source metadata (loose file or BSA archive path/size/mtime + normalized entry path).
+  Small NIFs under `16 KiB` bypass disk I/O; entries are capped at `16 MiB` and total
+  storage at `512 MiB` with oldest-mtime eviction; writes are atomic and corrupt/mismatched
+  entries fall back cleanly to normal parsing. Wired into `engine/nvf-assets/src/model.rs`
+  (`prepare_unguarded`) and `engine/nvforever/src/main.rs` (`prepared-nif/` under user
+  cache, skipped in stock benchmark), and exposed as `CacheKind::PreparedNif` in both the
+  launcher and pause Cache menus. `fnv-nif` tests (31 unit + 13 synthetic) and strict
+  `fnv-nif`/`fnv-install`/`nvf-launcher` clippy passed. Session todo:
+  `prepared-nif-disk-cache` (done).
 - [x] **Phase 8: parsed ESM index cache** — file-backed plugin opens persist structural
   nodes under the user cache using the cache version and `cache_identity()` path/size/mtime;
   no eager `fingerprint()` hashing is used. Small plugins under 256 KiB bypass disk I/O;
@@ -320,30 +328,55 @@ keep the dependency order and never mark work done before its checks pass.
   `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path
   engine/Cargo.toml --bin nvforever` also passed. [observed: current session, 2026-12-07]
   Session todo: `phase8-esm-index-cache` (done).
-- [ ] **Phase 9: hybrid CPU topology and worker placement** — detect P/E core topology,
-  size and place Bevy/Rayon/background workers safely, add the restart-required
-  `hybrid-cpu-mode` setting and overrides, and report detected topology at startup. Preserve
-  uniform behavior when detection or placement is unavailable. Session todo:
-  `phase9-hybrid-cpu`.
-- [ ] **Phase 10: streamed-cell commit budgets** — retain the existing render-spawn and
-  asset-upload budgets, but bound whole-cell physics insertion, inline player-cell loads,
-  and completed texture-worker ingestion. Measure each phase separately; a cell-count cap
-  is not a per-frame time bound. Session todo: `phase10-streaming-budgets`.
-- [ ] **Phase 11: ragdoll concurrency budget** — add a measured cap on simultaneously
-  moving ragdolls rather than relying only on awake-duration limits; preserve priority for
-  nearby/recent deaths and keep gore behavior explicit. Session todo:
-  `phase11-ragdoll-budget`.
-- [ ] **Phase 12: actor pose and transient-effect budgets** — budget full-population Foot
-  IK/limb publishing and add global particle/casing limits where current per-burst or
-  lifetime limits do not bound total work. Keep player and nearby combat actors responsive.
-  Session todo: `phase12-actor-fx-budgets`.
-- [ ] **Phase 13: indexing and lookup audit** — complete the requested read-only audit of
-  the named AI, simulation, ESM, BSA, combat, script, physics, asset, and engine paths;
-  rank any code changes separately and do not index tiny collections or cold UI paths.
-  Session todo: `phase13-indexing-audit`.
-- [ ] **HRTF/headphone audio investigation** — inspect the current audio path, output
-  backend, platform support, and settings implications before proposing a setting. Session
-  todo: `hrtf-audio-investigation`.
+- [x] **Phase 9: hybrid CPU topology and worker placement** — extended
+  `engine/nvforever/src/cpu_placement.rs` and `engine/nvforever/src/main.rs` with P/E-core
+  topology detection (Linux sysfs `cpu_capacity` / `cpuinfo_max_freq`; Windows
+  `GetSystemCpuSetInformation` `EfficiencyClass`), restart-required `hybrid-cpu-mode`
+  setting (`auto`, `p-cores`, `all-cores`, `off`), `--hybrid-cpu-mode` CLI and
+  `NVF_HYBRID_CPU_MODE` env overrides, and startup reporting (`hybrid cpu: ...`). On hybrid
+  CPUs with `>= 8` P-core LPs (e.g. the user's 8 P-core + 12 E-core 20-core CPU), `auto`
+  and `p-cores` size Bevy task pools and Rayon to P-core LPs while preserving uniform
+  behavior when detection is unavailable or `cpu-cache-placement` already restricted pools.
+  Session todo: `phase9-hybrid-cpu` (done).
+- [x] **Phase 10: streamed-cell commit budgets** — `engine/nvf-play/src/phys.rs` now
+  bounds non-loading-screen physics cell insertion with a `3 ms` wall-clock time budget
+  alongside `CELLS_PER_FRAME` (always inserting at least one ready cell) and logs inline
+  player-cell load duration in ms. `engine/nvf-assets/src/texture.rs` (`take_workers_budgeted`)
+  and `engine/nvf-assets/src/model.rs` (`take_fetched`) now bound completed worker texture
+  ingestion by the remaining frame budget instead of draining unbounded batches. Session
+  todo: `phase10-streaming-budgets` (done).
+- [x] **Phase 11: ragdoll concurrency budget** — `engine/nvforever/src/ragdoll.rs` now
+  caps simultaneously moving actor ragdolls by simulation LOD mode (12 Off, 8 Balanced,
+  6 Aggressive), prioritizing nearby (`<= 1500` units) or freshly-started (`< 0.5 s`)
+  deaths and youngest awake time; excess ragdolls are put to rest via the existing rest
+  path while VATS/slow-motion remains exempt and gore continues through `fnv_phys::sim_lod`.
+  Also added combat A* `max_expanded` caps in `crates/fnv-ai/src/alert.rs` (`12_000`
+  search, `16_000` close-in, `8_000` tactical posts, `8_000` flee) after live 5x battle
+  logs showed 0.4–1.08 s main-thread freezes from 400k-triangle combat searches.
+  Session todo: `phase11-ragdoll-budget` (done).
+- [x] **Phase 12: actor pose and transient-effect budgets** — `engine/nvforever/src/foot_ik.rs`
+  now caps simultaneous active Foot IK actors by simulation LOD mode (unlimited Off, 16
+  Balanced, 10 Aggressive; player always prioritized first) with smooth ease-out for
+  excess actors. `engine/nvforever/src/effect_particles.rs` now enforces a global cap of
+  `2048` alive effect particles across all active bursts in addition to per-burst `MAX_ALIVE`.
+  Session todo: `phase12-actor-fx-budgets` (done).
+- [x] **Phase 13: indexing and lookup audit** — read-only audit of linear scans
+  (`.iter().find` / `.iter().position`, 139 total across AI, sim, ESM, BSA, phys, script,
+  assets, detection, residents). Ranked top candidates for future profiling-guided work:
+  (1) `engine/nvf-assets/src/anim_play.rs` (35 linear scans across bone/track/channel
+  arrays; candidate for pre-resolved index maps only if animation profiling shows hotness),
+  (2) `crates/fnv-script/src/vm.rs` (9 scans on per-script variable/ref tables),
+  (3) `crates/fnv-sim/src/inventory.rs` (4 scans on actor inventory stacks),
+  (4) `engine/nvf-assets/src/nif_spawn.rs` & `anim_blend.rs` (5 each, load/blend paths).
+  ESM FormID/EditorID, BSA archive tables, physics handle maps, and `residents`/`detection`
+  (3 scans each on small collections) are already indexed; no speculative indexing added.
+  Session todo: `phase13-indexing-audit` (done).
+- [x] **HRTF/headphone audio investigation** — `engine/nvf-play` uses `rodio 0.22` over
+  `cpal` (matching Bevy's audio dependency) with stereo panning/attenuation only; no
+  binaural HRTF convolution backend is present. Adding true HRTF requires a dedicated
+  binaural DSP crate (e.g., `hrtf` or OpenAL Soft) or OS spatial audio passthrough. When
+  implemented, place the toggle in a new **Sofia Sound** settings section/menu. Session
+  todo: `hrtf-audio-investigation` (done).
 - [ ] **Profile and benchmark the finished work** — run reproducible CPU/GPU/I/O/memory
   measurements, worker-count and batch-size comparisons, and only test AVX2 where profiling
   finds a suitable hotspot. Session todo: `performance-profiling-evaluation`.

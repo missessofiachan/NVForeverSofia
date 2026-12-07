@@ -225,6 +225,37 @@ impl EngineHome {
     pub fn cache(&self) -> PathBuf {
         self.cache_root.clone()
     }
+
+    /// Disk size in bytes for a known cache category under [`Self::cache`].
+    pub fn cache_size(&self, kind: CacheKind) -> u64 {
+        let base = self.cache();
+        match kind {
+            CacheKind::Navmesh => sqlite_cache_size(&base.join("navmesh.sqlite")),
+            CacheKind::Physics => sqlite_cache_size(&base.join("physics.sqlite")),
+            CacheKind::EsmIndex => dir_size(&base.join("esm-index")),
+            CacheKind::PreparedNif => dir_size(&base.join("prepared-nif")),
+            CacheKind::Pipelines => dir_size(&base.join("pipelines")),
+            CacheKind::WorldLod => dir_size(&base.join("lod")),
+        }
+    }
+
+    /// Disk sizes for every known cache category under [`Self::cache`].
+    pub fn cache_entries(&self) -> [(CacheKind, u64); 6] {
+        CacheKind::ALL.map(|kind| (kind, self.cache_size(kind)))
+    }
+
+    /// Remove a known cache category's files under [`Self::cache`].
+    pub fn clear_cache(&self, kind: CacheKind) -> std::io::Result<()> {
+        let base = self.cache();
+        match kind {
+            CacheKind::Navmesh => remove_sqlite_cache(&base.join("navmesh.sqlite")),
+            CacheKind::Physics => remove_sqlite_cache(&base.join("physics.sqlite")),
+            CacheKind::EsmIndex => remove_dir_if_exists(&base.join("esm-index")),
+            CacheKind::PreparedNif => remove_dir_if_exists(&base.join("prepared-nif")),
+            CacheKind::Pipelines => remove_dir_if_exists(&base.join("pipelines")),
+            CacheKind::WorldLod => remove_dir_if_exists(&base.join("lod")),
+        }
+    }
     /// NVForever's own mod folder (plugins/archives/loose files layered over the
     /// read-only game Data). Mods are never installed into the game's Data folder.
     pub fn mods(&self) -> PathBuf {
@@ -718,6 +749,86 @@ pub fn is_within(inner: &Path, outer: &Path) -> bool {
     i == o || i.starts_with(&(o + "/"))
 }
 
+/// Persistent disk caches stored under [`EngineHome::cache`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheKind {
+    Navmesh,
+    Physics,
+    EsmIndex,
+    PreparedNif,
+    Pipelines,
+    WorldLod,
+}
+
+impl CacheKind {
+    pub const ALL: [Self; 6] = [
+        Self::Navmesh,
+        Self::Physics,
+        Self::EsmIndex,
+        Self::PreparedNif,
+        Self::Pipelines,
+        Self::WorldLod,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Navmesh => "Navmesh",
+            Self::Physics => "Physics",
+            Self::EsmIndex => "ESM Index",
+            Self::PreparedNif => "Prepared NIFs",
+            Self::Pipelines => "Shaders & Pipelines",
+            Self::WorldLod => "World LOD",
+        }
+    }
+}
+
+fn sqlite_sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn sqlite_cache_size(path: &Path) -> u64 {
+    [path.to_path_buf(), sqlite_sidecar(path, "-wal"), sqlite_sidecar(path, "-shm")]
+        .into_iter()
+        .filter_map(|p| std::fs::metadata(p).ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+fn remove_sqlite_cache(path: &Path) -> std::io::Result<()> {
+    for p in [path.to_path_buf(), sqlite_sidecar(path, "-wal"), sqlite_sidecar(path, "-shm")] {
+        match std::fs::remove_file(p) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(path) else { return 0 };
+    let mut total = 0u64;
+    for entry in rd.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_dir() {
+            total = total.saturating_add(dir_size(&entry.path()));
+        } else if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+fn remove_dir_if_exists(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1031,6 +1142,33 @@ c=2
         assert!(g.addon_masters().is_empty());
         std::fs::write(g.data.join("honesthearts.esm"), b"TES4").unwrap();
         assert_eq!(g.addon_masters(), ["HonestHearts.esm"]);
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn cache_inventory_and_clear() {
+        let t = tmp("cache-inventory");
+        let home = EngineHome::new(t.join("home"));
+        std::fs::create_dir_all(home.cache().join("esm-index")).unwrap();
+        std::fs::create_dir_all(home.cache().join("pipelines/sub")).unwrap();
+        std::fs::write(home.cache().join("navmesh.sqlite"), b"12345").unwrap();
+        std::fs::write(home.cache().join("navmesh.sqlite-wal"), b"67").unwrap();
+        std::fs::write(home.cache().join("physics.sqlite"), b"abcd").unwrap();
+        std::fs::write(home.cache().join("esm-index/a.idx"), b"123456").unwrap();
+        std::fs::write(home.cache().join("pipelines/sub/p.bin"), b"12345678").unwrap();
+
+        assert_eq!(home.cache_size(CacheKind::Navmesh), 7);
+        assert_eq!(home.cache_size(CacheKind::Physics), 4);
+        assert_eq!(home.cache_size(CacheKind::EsmIndex), 6);
+        assert_eq!(home.cache_size(CacheKind::Pipelines), 8);
+        assert_eq!(home.cache_size(CacheKind::WorldLod), 0);
+
+        home.clear_cache(CacheKind::Physics).unwrap();
+        home.clear_cache(CacheKind::Pipelines).unwrap();
+        home.clear_cache(CacheKind::WorldLod).unwrap();
+        assert_eq!(home.cache_size(CacheKind::Physics), 0);
+        assert_eq!(home.cache_size(CacheKind::Pipelines), 0);
+        assert_eq!(home.cache_size(CacheKind::Navmesh), 7);
         std::fs::remove_dir_all(&t).ok();
     }
 }

@@ -222,6 +222,11 @@ pub fn draw(
         st.bursts.insert(*key, Burst { def: def.clone(), edid: a.shader.edid.clone(), particles: Vec::new(), mesh, entity, owed: 0.0, playing: true });
     }
 
+    // Global cap across all active effect-particle bursts (Phase 12) so 5x battles with
+    // many simultaneous fire/smoke/plasma shaders cannot explode particle counts.
+    const MAX_GLOBAL_EFFECT_PARTICLES: usize = 2048;
+    let mut global_alive: usize = st.bursts.values().map(|b| b.particles.len()).sum();
+
     // Births on the covered meshes.
     let rng = &mut st.rng;
     let mut born = 0;
@@ -232,7 +237,9 @@ pub fn draw(
         // Births past the free slots are dropped (as the loop below would skip them);
         // capping here keeps a broken shader's huge or infinite ratio from looping
         // without end.
-        let free = MAX_ALIVE.saturating_sub(b.particles.len()) as f32;
+        let free = MAX_ALIVE
+            .saturating_sub(b.particles.len())
+            .min(MAX_GLOBAL_EFFECT_PARTICLES.saturating_sub(global_alive)) as f32;
         b.owed = if b.owed.is_finite() { b.owed.min(free + b.owed.fract()) } else { 0.0 };
         if b.owed < 1.0 {
             continue;
@@ -264,7 +271,7 @@ pub fn draw(
         }
         while b.owed >= 1.0 {
             b.owed -= 1.0;
-            if b.particles.len() >= MAX_ALIVE {
+            if b.particles.len() >= MAX_ALIVE || global_alive >= MAX_GLOBAL_EFFECT_PARTICLES {
                 continue;
             }
             let pick = ((rng.next_f32() * places as f32) as usize).min(places - 1);
@@ -290,6 +297,7 @@ pub fn draw(
                 frame: (rng.next_f32() * (d.frames[0] * d.frames[1]) as f32) as u32,
             });
             born += 1;
+            global_alive += 1;
         }
     }
     st.born += born;

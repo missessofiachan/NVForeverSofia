@@ -331,7 +331,7 @@ impl RailItem {
             RailItem::Search => SEARCH,
             RailItem::Changed => CHANGED,
             RailItem::Tab(t) => t,
-            RailItem::NavmeshCache => "Navmesh Cache",
+            RailItem::NavmeshCache => "Cache",
             RailItem::Defaults => "Defaults",
             RailItem::Back => "Back",
         }

@@ -95,6 +95,16 @@ pub const MAX_AWAKE_CROWDED: f32 = 3.0;
 /// (or roused) first; the others get [`MAX_AWAKE_CROWDED`] [engineering choice].
 pub const FULL_TIME: usize = 4;
 
+/// Maximum simultaneously moving actor ragdolls allowed per simulation LOD mode;
+/// excess older/distant ragdolls are put to rest immediately (Phase 11).
+fn ragdoll_concurrency_limit(sim_lod: u32) -> usize {
+    match sim_lod {
+        0 => 12,
+        2 => 6,
+        _ => 8,
+    }
+}
+
 /// [`MAX_AWAKE`] for a ragdoll in water (`fnv_phys::buoyancy`): long enough for a corpse
 /// on a deep bed to rise to the surface and settle there [design: from 400 units down it
 /// takes about 10 s].
@@ -835,6 +845,21 @@ pub(crate) fn pose(
     let mut moving: Vec<(f32, u32)> = corpses.iter().filter(|(_, c, _)| c.live && !c.settled && c.woken == Woken::Fresh).map(|(rig, c, _)| (c.awake, rig_of(rig).reference)).collect();
     moving.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let full_time: HashSet<u32> = moving.iter().take(FULL_TIME).map(|m| m.1).collect();
+    // Phase 11 concurrency budget: prioritize nearby or freshly-started ragdolls, then youngest.
+    let mut all_moving: Vec<(bool, f32, u32)> = corpses
+        .iter()
+        .filter(|(_, c, _)| c.live && !c.settled)
+        .map(|(rig, c, _)| {
+            let id = rig_of(rig).reference;
+            let far = player_feet
+                .zip(phys.world.ragdoll_center(id))
+                .is_some_and(|(feet, center)| crate::sim_lod::distance(feet, center) > 1500.0)
+                && c.awake >= 0.5;
+            (far, c.awake, id)
+        })
+        .collect();
+    all_moving.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let active_budget: HashSet<u32> = all_moving.into_iter().take(ragdoll_concurrency_limit(sim_lod)).map(|m| m.2).collect();
     let mut seen = HashSet::new();
     for (rig, mut c, vis) in &mut corpses {
         let rig = rig_of(rig);
@@ -995,6 +1020,8 @@ pub(crate) fn pose(
             if calm_for >= CALM_TIME {
                 rest_how = Some("held calm in slow motion");
             }
+        } else if !active_budget.contains(&id) {
+            rest_how = Some("concurrency budget");
         } else if let Some(s) = c.settle.as_mut() {
             s.elapsed += dt;
             if s.elapsed < s.length {

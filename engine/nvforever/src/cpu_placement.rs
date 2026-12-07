@@ -47,6 +47,96 @@ use std::fmt::Write;
 
 /// The key in `[Settings]` of NVForever.ini.
 pub const INI_KEY: &str = "cpu-cache-placement";
+/// The key in `[Settings]` of NVForever.ini for Phase 9 hybrid P/E-core sizing.
+pub const HYBRID_INI_KEY: &str = "hybrid-cpu-mode";
+/// Environment override for [`HYBRID_INI_KEY`].
+pub const HYBRID_ENV_KEY: &str = "NVF_HYBRID_CPU_MODE";
+
+/// Restart-required mode for hybrid P-core / E-core worker sizing (Phase 9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum HybridMode {
+    /// Size task/Rayon pools to P-core LPs when a hybrid CPU with >= MIN_LPS P-cores is detected.
+    Auto,
+    /// Prefer P-core LP count on hybrid CPUs (same as `auto` for pool sizing).
+    PCores,
+    /// Use all logical processors (uniform sizing).
+    AllCores,
+    /// Disable hybrid CPU detection and pool sizing.
+    Off,
+}
+
+impl HybridMode {
+    fn parse(v: &str) -> Option<HybridMode> {
+        match v.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(HybridMode::Auto),
+            "p-cores" | "pcores" => Some(HybridMode::PCores),
+            "all-cores" | "allcores" => Some(HybridMode::AllCores),
+            "off" => Some(HybridMode::Off),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            HybridMode::Auto => "auto",
+            HybridMode::PCores => "p-cores",
+            HybridMode::AllCores => "all-cores",
+            HybridMode::Off => "off",
+        }
+    }
+}
+
+/// Detected P-core / E-core logical processor counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HybridTopology {
+    pub perf_lps: usize,
+    pub eff_lps: usize,
+}
+
+impl HybridTopology {
+    pub fn is_hybrid(self) -> bool {
+        self.perf_lps > 0 && self.eff_lps > 0
+    }
+
+    /// Classify a list of per-CPU relative scores (Linux `cpu_capacity` / max freq, or
+    /// Windows `EfficiencyClass`): scores within 90% of the maximum count as P-core LPs.
+    pub fn from_scores(scores: &[u64]) -> Option<Self> {
+        let top = scores.iter().copied().filter(|&v| v > 0).max()?;
+        let threshold = top.saturating_mul(90) / 100;
+        let mut perf_lps = 0usize;
+        let mut eff_lps = 0usize;
+        for &v in scores {
+            if v == 0 {
+                continue;
+            }
+            if v >= threshold {
+                perf_lps += 1;
+            } else {
+                eff_lps += 1;
+            }
+        }
+        (perf_lps + eff_lps > 0).then_some(Self { perf_lps, eff_lps })
+    }
+}
+
+fn hybrid_mode_of(cli: Option<HybridMode>, env: Option<&str>, ini: Option<&str>) -> (HybridMode, &'static str, Option<String>) {
+    if let Some(m) = cli {
+        return (m, "--hybrid-cpu-mode", None);
+    }
+    if let Some(v) = env {
+        return match HybridMode::parse(v) {
+            Some(m) => (m, HYBRID_ENV_KEY, None),
+            None => (HybridMode::Auto, "default", Some(format!("hybrid cpu: {HYBRID_ENV_KEY}={v} not understood (auto|p-cores|all-cores|off); auto"))),
+        };
+    }
+    match ini {
+        Some(v) => match HybridMode::parse(v) {
+            Some(m) => (m, "NVForever.ini", None),
+            None => (HybridMode::Auto, "default", Some(format!("hybrid cpu: [Settings] {HYBRID_INI_KEY}={v} not understood (auto|p-cores|all-cores|off); auto"))),
+        },
+        None => (HybridMode::Auto, "default", None),
+    }
+}
 
 /// The fewest logical processors a domain needs for the game to be put on it: fewer would
 /// crowd the main and render threads with the game's own threads and the I/O and async
@@ -287,6 +377,8 @@ pub struct Placement {
     /// What [`Placement::size_rayon`] did, a line of its own (the `cpu placement:` line
     /// stays as the smoke scenarios match it).
     pub rayon_line: Option<String>,
+    /// What Phase 9 hybrid P/E-core detection found and did.
+    pub hybrid_line: Option<String>,
 }
 
 impl Placement {
@@ -295,6 +387,9 @@ impl Placement {
             bevy::log::warn!("{w}");
         }
         bevy::log::info!("{}", self.line);
+        if let Some(l) = &self.hybrid_line {
+            bevy::log::info!("{l}");
+        }
         if let Some(l) = &self.rayon_line {
             bevy::log::info!("{l}");
         }
@@ -333,26 +428,100 @@ fn ini_value() -> Option<String> {
 }
 
 /// Decide and apply the placement (module notes). Call before any thread pool starts.
-pub fn place(cli: Option<Mode>) -> Placement {
+pub fn place(cli: Option<Mode>, hybrid_cli: Option<HybridMode>) -> Placement {
     let ini = if cli.is_none() { ini_value() } else { None };
     let (mode, from, warning) = mode_of(cli, ini.as_deref());
-    let warnings: Vec<String> = warning.into_iter().collect();
-    if mode == Mode::Off {
+    let mut warnings: Vec<String> = warning.into_iter().collect();
+    let (line, mut pool_threads) = if mode == Mode::Off {
         let line = match from {
             "--cpu-cache-placement" => "cpu placement: off by setting (--cpu-cache-placement off)".to_string(),
             _ => format!("cpu placement: off by setting (NVForever.ini [Settings] {INI_KEY}=off)"),
         };
-        return Placement { line, warnings, pool_threads: None, rayon_line: None };
+        (line, None)
+    } else {
+        os::place()
+    };
+
+    let hybrid_env = std::env::var(HYBRID_ENV_KEY).ok();
+    let hybrid_ini = if hybrid_cli.is_none() && hybrid_env.is_none() {
+        crate::settings::stored_at_start(HYBRID_INI_KEY)
+    } else {
+        None
+    };
+    let (hmode, hfrom, hwarn) = hybrid_mode_of(hybrid_cli, hybrid_env.as_deref(), hybrid_ini.as_deref());
+    if let Some(w) = hwarn {
+        warnings.push(w);
     }
-    let (line, pool_threads) = os::place();
-    Placement { line, warnings, pool_threads, rayon_line: None }
+    let hybrid_line = match hmode {
+        HybridMode::Off => Some(format!("hybrid cpu: off by setting ({hfrom})")),
+        _ => match os::detect_hybrid() {
+            Some(topo) if topo.is_hybrid() => {
+                if matches!(hmode, HybridMode::Auto | HybridMode::PCores)
+                    && pool_threads.is_none()
+                    && topo.perf_lps >= MIN_LPS as usize
+                {
+                    pool_threads = Some(topo.perf_lps);
+                    Some(format!(
+                        "hybrid cpu: detected {} P-core LPs + {} E-core LPs (mode={}, source={hfrom}, task pools {})",
+                        topo.perf_lps, topo.eff_lps, hmode.label(), topo.perf_lps
+                    ))
+                } else {
+                    Some(format!(
+                        "hybrid cpu: detected {} P-core LPs + {} E-core LPs (mode={}, source={hfrom}, uniform pool sizing)",
+                        topo.perf_lps, topo.eff_lps, hmode.label()
+                    ))
+                }
+            }
+            Some(topo) => Some(format!(
+                "hybrid cpu: uniform topology ({} LPs, mode={}), nothing to do",
+                topo.perf_lps, hmode.label()
+            )),
+            None => Some(format!("hybrid cpu: topology unavailable (mode={}), uniform behavior kept", hmode.label())),
+        },
+    };
+
+    Placement { line, warnings, pool_threads, rayon_line: None, hybrid_line }
 }
 
 #[cfg(not(windows))]
 mod os {
+    use super::HybridTopology;
+
     /// Linux would read `/sys/devices/system/cpu/cpu*/cache/index3` (later).
     pub fn place() -> (String, Option<usize>) {
         ("cpu placement: only done on Windows so far, nothing to do".to_string(), None)
+    }
+
+    pub fn detect_hybrid() -> Option<HybridTopology> {
+        let rd = std::fs::read_dir("/sys/devices/system/cpu").ok()?;
+        let mut caps = Vec::new();
+        let mut freqs = Vec::new();
+        for entry in rd.flatten() {
+            let name = entry.file_name();
+            let Some(s) = name.to_str() else { continue };
+            let Some(rest) = s.strip_prefix("cpu") else { continue };
+            if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let dir = entry.path();
+            if let Some(n) = std::fs::read_to_string(dir.join("cpu_capacity"))
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+            {
+                caps.push(n);
+            }
+            if let Some(n) = std::fs::read_to_string(dir.join("cpufreq/cpuinfo_max_freq"))
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+            {
+                freqs.push(n);
+            }
+        }
+        if !caps.is_empty() {
+            HybridTopology::from_scores(&caps)
+        } else {
+            HybridTopology::from_scores(&freqs)
+        }
     }
 }
 
@@ -380,6 +549,35 @@ mod os {
     /// (`Relationship`/`Size`, `Size`/`Type`), at the union's 8-byte alignment [design:
     /// windows-sys SystemInformation/mod.rs].
     const BODY: usize = 8;
+
+    pub fn detect_hybrid() -> Option<super::HybridTopology> {
+        let mut len = 0u32;
+        // SAFETY: size query with null buffer, then allocate the reported byte size.
+        unsafe { GetSystemCpuSetInformation(std::ptr::null_mut(), 0, &mut len, std::ptr::null_mut(), 0) };
+        if len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; len as usize];
+        // SAFETY: buffer is `len` bytes as requested.
+        let ok = unsafe { GetSystemCpuSetInformation(buf.as_mut_ptr().cast(), len, &mut len, std::ptr::null_mut(), 0) };
+        if ok == 0 {
+            return None;
+        }
+        let mut classes = Vec::new();
+        let mut off = 0usize;
+        while off + size_of::<SYSTEM_CPU_SET_INFORMATION>() <= len as usize {
+            // SAFETY: unaligned read of OS-written record within `buf`.
+            let e: SYSTEM_CPU_SET_INFORMATION = unsafe { std::ptr::read_unaligned(buf.as_ptr().add(off).cast()) };
+            if e.Size == 0 {
+                break;
+            }
+            // SAFETY: CpuSet is the union's only member.
+            let c = unsafe { e.Anonymous.CpuSet };
+            classes.push(u64::from(c.EfficiencyClass) + 1);
+            off += e.Size as usize;
+        }
+        super::HybridTopology::from_scores(&classes)
+    }
 
     pub fn place() -> (String, Option<usize>) {
         let topology = match topology() {

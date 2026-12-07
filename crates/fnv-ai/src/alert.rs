@@ -221,6 +221,12 @@ pub const POST_MAX_DETOUR: f32 = 3.0;
 /// Minimum path length always allowed for a same-space combat tactical post regardless of
 /// direct-distance ratio, game units (covers short steps around rocks or corners) [design, #3224].
 pub const POST_MIN_DETOUR_ALLOWANCE: f32 = 512.0;
+/// A* triangle-expansion caps for real-time combat pathfinding so unreachable or
+/// huge-detour queries cannot stall the main thread (battle paths expand ~4k-6k).
+const COMBAT_SEARCH_MAX_EXPANDED: usize = 12_000;
+const COMBAT_CLOSE_MAX_EXPANDED: usize = 16_000;
+const COMBAT_POST_MAX_EXPANDED: usize = 8_000;
+const COMBAT_FLEE_MAX_EXPANDED: usize = 8_000;
 
 /// Whether a planned combat post route is acceptable: stays in the fighter's current space
 /// (`legs == 1`, no load doors) and does not exceed the detour cap [design, #3224].
@@ -687,7 +693,8 @@ impl Ai {
     /// without a way there the actor looks about where it stands.
     #[allow(clippy::too_many_arguments)]
     fn search_at(&mut self, game: &mut Game, nav: &NavGraph, actor: FormId, to: [f32; 3], centre: [f32; 3], alarm: [f32; 3], points: u32, walked: bool, about: FormId) {
-        let params = self.path_params(game, actor);
+        let mut params = self.path_params(game, actor);
+        params.max_expanded = params.max_expanded.min(COMBAT_SEARCH_MAX_EXPANDED);
         let speed = self.alert_speeds(actor).walk;
         let now = game.time;
         let a = self.agents.get_mut(&actor).expect("listed");
@@ -721,7 +728,8 @@ impl Ai {
     /// Without a way there the actor holds its ground.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn close_in(&mut self, game: &mut Game, nav: &NavGraph, actor: FormId, target: FormId, at: [f32; 3], away: f32, stop: f32) {
-        let params = self.path_params(game, actor);
+        let mut params = self.path_params(game, actor);
+        params.max_expanded = params.max_expanded.min(COMBAT_CLOSE_MAX_EXPANDED);
         let aiming = game.awareness.aiming.contains(&actor);
         let own = self.alert_speeds(actor);
         let speed = if aiming { own.walk } else { own.run * game.awareness.pace_of(actor) };
@@ -837,6 +845,7 @@ impl Ai {
         // bound) are always in the fighter's current space; never route out through a load
         // door into another space to reach them [design, #3224].
         params.doors = false;
+        params.max_expanded = params.max_expanded.min(COMBAT_POST_MAX_EXPANDED);
         let speed = self.post_speed(game, actor, post);
         let a = self.agents.get_mut(&actor).expect("listed");
         let from = a.walker.feet;
@@ -954,8 +963,10 @@ impl Ai {
                 }
             }
         }
+        let mut flee_params = params;
+        flee_params.max_expanded = flee_params.max_expanded.min(COMBAT_FLEE_MAX_EXPANDED);
         for (place, how) in tries {
-            let Ok(length) = a.walker.go_to(nav, place, &params).map(|p| p.length) else { continue };
+            let Ok(length) = a.walker.go_to(nav, place, &flee_params).map(|p| p.length) else { continue };
             a.activity = Activity::Travelling;
             a.trip_started = now;
             a.trip_from = a.walker.travelled;

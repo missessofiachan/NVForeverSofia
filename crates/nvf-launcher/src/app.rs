@@ -6386,24 +6386,50 @@ impl App {
 
     fn nav_cache_page(&mut self, ui: &mut egui::Ui) {
         ui.add_space(12.0);
-        ui.label(RichText::new("NAVMESH CACHE").small().strong().color(theme::GOLD_TEXT));
+        ui.label(RichText::new("CACHE").small().strong().color(theme::GOLD_TEXT));
         card(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label("Prebuilds the navigation graph for the active load order. This can shorten navmesh startup in navigation features; it does not improve general frame rate.");
-            let cache = self.home.as_ref().map(|home| home.cache().join("navmesh.sqlite"));
-            match cache.as_deref() {
-                Some(path) => match fnv_nav::cache::size(path) {
-                    Ok(size) => ui.label(format!("Cache files: {}", megabytes(size))),
-                    Err(error) => ui.label(RichText::new(format!("Cache size unavailable: {error}")).color(BAD)),
-                },
-                None => ui.label(RichText::new("Cache folder unavailable.").color(BAD)),
-            };
+            ui.label("Disk caches stored by NVForever. Prebuilding the navmesh cache can shorten navmesh startup; other caches are populated automatically during play.");
+            let busy = self.nav_cache_task.is_some();
+            let mut clear_other: Option<fnv_install::CacheKind> = None;
+            let mut nav_size = 0u64;
+            match self.home.as_ref() {
+                Some(home) => {
+                    let entries = home.cache_entries();
+                    let total: u64 = entries.iter().map(|(_, s)| *s).sum();
+                    ui.label(format!("Total cache on disk: {}", megabytes(total)));
+                    for (kind, size) in entries {
+                        if kind == fnv_install::CacheKind::Navmesh {
+                            nav_size = size;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{}: {}", kind.label(), megabytes(size)));
+                            if kind != fnv_install::CacheKind::Navmesh
+                                && size > 0
+                                && ui.add_enabled(!busy, egui::Button::new("Clear")).clicked()
+                            {
+                                clear_other = Some(kind);
+                            }
+                        });
+                    }
+                }
+                None => {
+                    ui.label(RichText::new("Cache folder unavailable.").color(BAD));
+                }
+            }
+            if let Some(kind) = clear_other {
+                if let Some(home) = self.home.as_ref() {
+                    match home.clear_cache(kind) {
+                        Ok(()) => self.nav_cache_message = Some((format!("{} cache cleared.", kind.label()), false)),
+                        Err(error) => self.nav_cache_message = Some((format!("Could not clear {} cache: {error}", kind.label()), true)),
+                    }
+                }
+            }
             if self.page_unsaved() {
                 ui.label(RichText::new("Save or apply load-order changes before building.").small().color(WEAK));
             }
-            let busy = self.nav_cache_task.is_some();
             let can_build = !busy && !self.page_unsaved() && self.game().is_some();
-            let can_clear = !busy && cache.as_deref().and_then(|path| fnv_nav::cache::size(path).ok()).is_some_and(|size| size > 0);
+            let can_clear = !busy && nav_size > 0;
             let can_cancel = self.nav_cache_task.as_ref().is_some_and(|task| task.cancel.is_some());
             let mut build = false;
             let mut clear = false;
@@ -6412,7 +6438,7 @@ impl App {
                 if ui.add_enabled(can_build, egui::Button::new("Build Navmesh Cache")).clicked() {
                     build = true;
                 }
-                if ui.add_enabled(can_clear, egui::Button::new("Clear Cache")).clicked() {
+                if ui.add_enabled(can_clear, egui::Button::new("Clear Navmesh Cache")).clicked() {
                     clear = true;
                 }
                 if can_cancel && ui.button("Cancel").clicked() {

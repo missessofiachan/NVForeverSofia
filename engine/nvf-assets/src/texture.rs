@@ -731,9 +731,19 @@ impl TextureCache {
     /// the main thread loaded meanwhile keeps its own; the worker's copy stays for the
     /// materials made with it); the number put in. `now`: real seconds.
     pub fn take_workers(&mut self, images: &mut Assets<Image>, now: f64) -> usize {
+        self.take_workers_budgeted(images, now, None)
+    }
+
+    /// Like [`Self::take_workers`], but stops once `budget` has elapsed (after ingesting at
+    /// least one ready image) so large texture batches cannot stall a frame (Phase 10).
+    pub fn take_workers_budgeted(&mut self, images: &mut Assets<Image>, now: f64, budget: Option<std::time::Duration>) -> usize {
+        let t0 = std::time::Instant::now();
         let mut n = 0;
         let mut entries = self.workers.entries.lock().expect("worker textures");
         for (key, w) in entries.iter_mut() {
+            if n > 0 && budget.is_some_and(|b| t0.elapsed() >= b) {
+                break;
+            }
             let Some(mut image) = w.image.take() else { continue };
             filtering::publish(&mut image);
             if images.insert(w.handle.id(), image).is_ok() {

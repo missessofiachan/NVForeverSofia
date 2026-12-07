@@ -615,6 +615,7 @@ pub struct NavmeshCacheUi {
     pub request: Option<NavmeshCacheAction>,
     pub status: String,
     pub size_bytes: u64,
+    pub entries: Vec<(&'static str, u64)>,
     pub busy: bool,
     pub cancellable: bool,
 }
@@ -1723,6 +1724,7 @@ struct Drawn {
     cache_selected: usize,
     cache_status: String,
     cache_size_bytes: u64,
+    cache_entries: Vec<(&'static str, u64)>,
     cache_busy: bool,
     cache_cancellable: bool,
     /// The column's labels and whether each can be taken.
@@ -2482,14 +2484,34 @@ fn settings_page(root: &mut ChildSpawnerCommands, d: &Drawn, look: &PauseLook, l
 fn nav_cache_page(root: &mut ChildSpawnerCommands, d: &Drawn, f: &Faces, lb: ListBox) {
     let title_y = OPTIONS_TOP + 2.0 * OPTION_ROW;
     root.spawn(from_middle(lb.left, title_y, lb.width, OPTION_ROW))
-        .with_children(|text| sm_text(text, &f.title, "Navmesh cache", 10.0, BASE, color(Shade::Bright)));
-    let size = d.cache_size_bytes as f64 / 1_000_000.0;
-    root.spawn(from_middle(lb.left, title_y + 2.0 * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
-        sm_text(text, &f.entry, &format!("Cache files on disk: {size:.1} MB"), 10.0, BASE, color(Shade::Bright));
-    });
-    root.spawn(from_middle(lb.left, title_y + 3.0 * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
+        .with_children(|text| sm_text(text, &f.title, "Cache", 10.0, BASE, color(Shade::Bright)));
+    let mut row = 2.0;
+    if d.cache_entries.is_empty() {
+        let size = d.cache_size_bytes as f64 / 1_000_000.0;
+        root.spawn(from_middle(lb.left, title_y + row * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
+            sm_text(text, &f.entry, &format!("Navmesh: {size:.1} MB"), 10.0, BASE, color(Shade::Bright));
+        });
+        row += 1.0;
+    } else {
+        let total: u64 = d.cache_entries.iter().map(|(_, b)| *b).sum();
+        let total_mb = total as f64 / 1_000_000.0;
+        root.spawn(from_middle(lb.left, title_y + row * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
+            sm_text(text, &f.entry, &format!("Total on disk: {total_mb:.1} MB"), 10.0, BASE, color(Shade::Bright));
+        });
+        row += 1.0;
+        for (label, bytes) in &d.cache_entries {
+            let mb = *bytes as f64 / 1_000_000.0;
+            root.spawn(from_middle(lb.left, title_y + row * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
+                sm_text(text, &f.entry, &format!("  {label}: {mb:.1} MB"), 10.0, BASE, color(Shade::Dim));
+            });
+            row += 1.0;
+        }
+    }
+    row += 0.5;
+    root.spawn(from_middle(lb.left, title_y + row * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
         sm_text(text, &f.entry, &d.cache_status, 10.0, BASE, color(Shade::Bright));
     });
+    row += 1.5;
     let actions: Vec<(NavmeshCacheAction, &str)> = if d.cache_busy {
         if d.cache_cancellable {
             vec![(NavmeshCacheAction::Cancel, "Cancel build")]
@@ -2502,7 +2524,7 @@ fn nav_cache_page(root: &mut ChildSpawnerCommands, d: &Drawn, f: &Faces, lb: Lis
     let width = (lb.width - 32.0).clamp(180.0, 360.0);
     let left = lb.left + (lb.width - width) / 2.0;
     for (i, (action, label)) in actions.into_iter().enumerate() {
-        let y = title_y + 5.0 * OPTION_ROW + i as f32 * OPTION_ROW;
+        let y = title_y + (row + i as f32) * OPTION_ROW;
         root.spawn((Button, PauseButton::NavCacheAction(action), boxed(from_middle(left, y, width, OPTION_ROW), i == d.cache_selected)))
             .with_children(|text| sm_text(text, &f.entry, label, 10.0, BASE, color(Shade::Bright)));
     }
@@ -6058,6 +6080,7 @@ fn drawn_now(world: &mut World) -> Drawn {
         cache_selected: view.cache_selected,
         cache_status: cache_ui.map_or_else(String::new, |ui| ui.status.clone()),
         cache_size_bytes: cache_ui.map_or(0, |ui| ui.size_bytes),
+        cache_entries: cache_ui.map_or_else(Vec::new, |ui| ui.entries.clone()),
         cache_busy: cache_ui.is_some_and(|ui| ui.busy),
         cache_cancellable: cache_ui.is_some_and(|ui| ui.cancellable),
         under_main: main.is_some(),

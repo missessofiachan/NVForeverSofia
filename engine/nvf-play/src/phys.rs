@@ -2109,14 +2109,22 @@ impl PhysState {
         if !self.cells.contains_key(&own) {
             // The start, or the loader fell behind the player: never let the player stand
             // where there is no collision yet.
+            let inline_t0 = Instant::now();
+            self.load(ctx, own);
             if self.player.is_some() {
                 self.stats.loaded_inline += 1;
-                info!("physics cell {own:?} under the player was not ready: loading it now");
+                info!("physics cell {own:?} under the player was not ready: loaded inline in {:.1} ms", ms_since(inline_t0));
             }
-            self.load(ctx, own);
         }
         self.loader.poll();
-        for _ in 0..budget {
+        // Phase 10: bound non-loading-screen physics cell insertion by wall-clock time as
+        // well as cell count (always inserting at least one ready cell to ensure progress).
+        let time_budget = (budget <= CELLS_PER_FRAME).then_some(std::time::Duration::from_millis(3));
+        let insert_t0 = Instant::now();
+        for inserted in 0..budget {
+            if inserted > 0 && time_budget.is_some_and(|b| insert_t0.elapsed() >= b) {
+                break;
+            }
             let Some(p) = self.loader.pop_ready() else { break };
             self.insert(ctx, p);
         }
