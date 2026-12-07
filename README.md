@@ -61,6 +61,12 @@ A profile stores a single-folder name alongside your mod folder order and plugin
 - **Load:** Loads a profile's mod list and load order without copying mod files. Dropping an older instance's `profiles` folder onto the path line lets you read and load it read-only.
 - **Backups:** **Save backup** stores a dated copy of your mod list and load order; **Load backup** restores it into a profile. Lowering the retention count asks before deleting old backups. Mod files themselves are never copied or deleted.
 
+You can still drop an archive onto the Mods page. **Quick Install** opens.
+OK uses the archive as it is. Manual lists the files, and `<data>` is the
+folder that becomes the mod. Nothing is copied until OK, and it is not copied
+into Data. **Saves** is a tab on the right of the
+Mods page.
+
 Each profile folder contains:
 
 | File | Description |
