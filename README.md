@@ -164,6 +164,11 @@ this setting. [documented: [simulation LOD policy](engine/nvforever/src/sim_lod.
 The feature has focused physics tests, but no in-game FPS gain has been measured.
 [observed: no gameplay benchmark recorded, [performance handoff](docs/handoff/performance-progress.md)]
 
+Recent small model-collision conversions are retained in a bounded in-memory cache across
+cell streaming (up to 256 entries and 65,536 geometry-weight units); oversized shapes are
+not retained. A persistent cooked-mesh cache remains in progress, and no FPS gain has been
+measured. [observed: [physics conversion cache](crates/fnv-phys/src/convert.rs), [performance handoff](docs/handoff/performance-progress.md)]
+
 ### Amethyst Mod Manager Support (`--amethyst`)
 
 - Native `--amethyst` CLI flag (optionally paired with `--profile "<Name>"`) auto-detects Amethyst Mod Manager (Flatpak or native Linux), reads `games/Fallout New Vegas/paths.json` (`staging_path` & `game_path`), and picks up `last_profile` from `amethyst.ini`.

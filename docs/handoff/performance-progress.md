@@ -199,6 +199,43 @@ measured FPS result. [observed: implementation and current validation]
 - Phase 4 remains blocked until the engine test harness can compile. No gameplay FPS gain has
   been measured. [observed]
 
+## Phase 5 implementation findings
+
+- `crates/fnv-phys/src/convert.rs` now strongly retains recent converted model-collision
+  leaves across streamed-cell unloads. The cache keeps the source `Arc` while retained, so
+  its pointer-based key cannot alias a later allocation. Entries are bounded by 256 shapes
+  and 65,536 geometry-weight units (source vertices, triangle indices, and materials);
+  larger shapes bypass strong retention, and least-recently-used entries are evicted first.
+  The existing weak cache continues to handle shapes outside the retention budget.
+  [observed: current source]
+- A focused test checks reuse, oversized-entry bypass, and LRU eviction. Its result is
+  covered by
+  `distrobox enter fedora -- cargo +nightly test --release --locked -p fnv-phys`, which
+  passed (69 unit tests, 4 clutter-rest, 7 drawn, 7 islands, 5 query-refresh lifecycle,
+  33 ragdoll, and 132 synthetic tests; 1 ignored). [observed: current test output]
+- The dependent root production check passed:
+  `distrobox enter fedora -- cargo +nightly check --workspace --all-targets --release --locked`.
+  The engine production binary check passed:
+  `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path engine/Cargo.toml --bin nvforever`.
+  The engine all-targets check,
+  `distrobox enter fedora -- cargo +nightly check --release --locked --all-targets --manifest-path engine/Cargo.toml`,
+  remains blocked by the existing `discord_rpc.rs:305` test call supplying seven arguments
+  to the eight-argument `format_presence`. Strict `fnv-phys` clippy,
+  `distrobox enter fedora -- cargo +nightly clippy --release --locked -p fnv-phys --all-targets -- -D warnings`,
+  remains blocked by the existing `character.rs:767` `unnecessary_lazy_evaluations` lint.
+  [observed: current validation]
+- `distrobox enter fedora -- rustfmt +nightly --check --edition 2024 crates/fnv-phys/src/convert.rs`
+  reports pre-existing style differences elsewhere in `convert.rs`; the new cache
+  implementation and test blocks are not among those differences. `git diff --check`
+  passes. [observed: current validation]
+- Resolved Parry 0.31.1 source derives serde serialization for `TriMesh` including its BVH,
+  and `SharedShape` serializes through its typed-shape representation. This supports a
+  persistent cooked-shape cache design, but the feature is not enabled and no disk cache has
+  been implemented or round-trip tested yet. [observed: resolved dependency source]
+- No frame-time or FPS gain has been measured. Phase 5 remains in progress until a versioned
+  persistent cache, safe cache-path plumbing, corruption fallback, and the required tests
+  are implemented. [observed]
+
 ## Phase checklist and todos
 
 These checkboxes mirror the session todo list below. Update both after each major change;
@@ -225,10 +262,10 @@ keep the dependency order and never mark work done before its checks pass.
   serial/parallel LOS parity test added; test execution and strict clippy are blocked by
   unrelated baseline errors recorded above. Session todo:
   `phase4-ai-los-parallelization` (blocked).
-- [ ] **Phase 5: cooked physics cache and cell retention** — verify Rapier serialization
-  support; add bounded strong `LEAF_CACHE` retention and a safe persistent cooked-TriMesh/
-  BVH cache for eligible terrain/large static meshes, with async writes, invalidation, and
-  tests. Session todo: `phase5-physics-bvh-cache`.
+- [ ] **Phase 5: cooked physics cache and cell retention** — bounded strong retention for
+  recent small converted model shapes is implemented and tested; persistent cooked-TriMesh/
+  BVH caching, safe cache-path plumbing, corruption fallback, and disk-cache tests remain.
+  Session todo: `phase5-physics-bvh-cache`.
 - [ ] **Phase 6: short-TTL LOS cache** — add bounded observer/target result reuse with
   movement, cell, door/combat/reset invalidation and deterministic apply. Session todo:
   `physics-los-cache`.
@@ -270,11 +307,9 @@ keep the dependency order and never mark work done before its checks pass.
 
 ## Worktree and safety notes
 
-- The last full status, before this progress handoff was created, showed Phase 1/2
-  modifications in `.gitignore`, both Cargo manifests/lockfiles, `crates/fnv-phys/Cargo.toml`,
-  README, settings layout, engine settings/profile/main, and `docs/settings-reference.md`;
-  the research note was untracked. Confirm `git status --short` before staging or committing
-  because status may have changed since that snapshot. [observed: current session]
+- At the start of Phase 5 work, the only pre-existing untracked file was
+  `NVForeverSofia-windows-x86_64.zip`; leave it untouched and exclude it from any commit.
+  Confirm `git status --short` before staging or committing. [observed: current session]
 - `NVForeverSofia-windows-x86_64.zip` is untracked and must remain untouched. Do not edit
   `build-and-install.sh`; it has completed successfully.
 - Do not inspect game binaries, leaked source, holdouts, or `nv-rs`; do not include game

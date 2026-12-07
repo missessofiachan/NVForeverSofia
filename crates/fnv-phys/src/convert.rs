@@ -146,11 +146,24 @@ impl Converted {
     }
 }
 
+struct Retained {
+    source: Arc<Shape>,
+    leaves: Vec<Leaf>,
+    errors: Vec<ConvertError>,
+    weight: usize,
+    stamp: u64,
+}
+
 /// Converted shapes by (address of the shared shape, bits of the scale). The `Weak`
 /// keeps the address from being reused while the entry exists, so a key whose `Weak`
 /// still upgrades is the same shape.
 struct LeafCache {
     map: HashMap<(usize, u32), Converted>,
+    retained: HashMap<(usize, u32), Retained>,
+    retained_weight: usize,
+    access_stamp: u64,
+    max_retained_entries: usize,
+    max_retained_weight: usize,
     /// Entries no longer in use are dropped when the map grows past this.
     prune_at: usize,
 }
@@ -159,22 +172,147 @@ static LEAF_CACHE: Mutex<Option<LeafCache>> = Mutex::new(None);
 
 /// Entries kept before the first sweep of unused ones [engineering choice].
 const LEAF_CACHE_MIN: usize = 1024;
+/// Bound the extra geometry retained after its last collider unloads.
+const LEAF_CACHE_RETAINED_ENTRIES: usize = 256;
+/// Retention weight is vertices + triangle indices + material codes, across all children.
+const LEAF_CACHE_RETAINED_WEIGHT: usize = 65_536;
+
+impl LeafCache {
+    fn new(max_retained_entries: usize, max_retained_weight: usize) -> LeafCache {
+        LeafCache {
+            map: HashMap::new(),
+            retained: HashMap::new(),
+            retained_weight: 0,
+            access_stamp: 0,
+            max_retained_entries,
+            max_retained_weight,
+            prune_at: LEAF_CACHE_MIN,
+        }
+    }
+
+    fn next_stamp(&mut self) -> u64 {
+        self.access_stamp = self.access_stamp.wrapping_add(1);
+        self.access_stamp
+    }
+
+    fn get(
+        &mut self,
+        key: (usize, u32),
+        shape: &Arc<Shape>,
+    ) -> Option<(Vec<Leaf>, Vec<ConvertError>)> {
+        if self
+            .retained
+            .get(&key)
+            .is_some_and(|entry| Arc::ptr_eq(&entry.source, shape))
+        {
+            let stamp = self.next_stamp();
+            let entry = self.retained.get_mut(&key)?;
+            entry.stamp = stamp;
+            return Some((entry.leaves.clone(), entry.errors.clone()));
+        }
+        self.map.get(&key)?.get(shape)
+    }
+
+    fn retain(
+        &mut self,
+        key: (usize, u32),
+        shape: Arc<Shape>,
+        leaves: Vec<Leaf>,
+        errors: Vec<ConvertError>,
+        weight: usize,
+    ) {
+        if weight == 0 || weight > self.max_retained_weight || self.max_retained_entries == 0 {
+            return;
+        }
+        if let Some(old) = self.retained.remove(&key) {
+            self.retained_weight -= old.weight;
+        }
+        let stamp = self.next_stamp();
+        self.retained_weight += weight;
+        self.retained.insert(
+            key,
+            Retained {
+                source: shape,
+                leaves,
+                errors,
+                weight,
+                stamp,
+            },
+        );
+        while self.retained.len() > self.max_retained_entries
+            || self.retained_weight > self.max_retained_weight
+        {
+            let oldest = self
+                .retained
+                .iter()
+                .min_by_key(|(_, entry)| entry.stamp)
+                .map(|(&key, _)| key);
+            let Some(oldest) = oldest else { break };
+            if let Some(old) = self.retained.remove(&oldest) {
+                self.retained_weight -= old.weight;
+            }
+        }
+    }
+}
+
+fn retention_weight(shape: &Shape) -> usize {
+    match shape {
+        Shape::Box { .. } | Shape::Sphere { .. } => 1,
+        Shape::Capsule { .. } => 2,
+        Shape::ConvexHull { points } => points.len(),
+        Shape::TriMesh {
+            vertices,
+            triangles,
+            materials,
+        } => vertices
+            .len()
+            .saturating_add(triangles.len().saturating_mul(3))
+            .saturating_add(materials.len()),
+        Shape::Compound { children } => children.iter().fold(0usize, |weight, (_, child)| {
+            weight.saturating_add(retention_weight(child))
+        }),
+    }
+}
 
 /// [`leaves`] of a shared shape at the body's origin, converted once per shape and scale
 /// while any copy is in use: the placed copies of a model at one scale get clones of the
 /// same rapier shapes (a triangle mesh's BVH, a convex hull) and material codes, where
-/// each used to build its own (issue #1085). The result is the same as [`leaves`]'s. The
-/// cache holds the converted shapes weakly: they are freed with the last collider using
-/// them (a cell unloaded), as before, and converted again when needed later.
-pub fn shared_leaves(shape: &Arc<Shape>, scale: f32, out: &mut Vec<Leaf>, errors: &mut Vec<ConvertError>) {
+/// each used to build its own (issue #1085). The result is the same as [`leaves`]'s.
+/// Recently used small conversions remain strongly held within the cache's entry and
+/// geometry-weight bounds, so streaming the same model back in can reuse its cooked shapes.
+pub fn shared_leaves(
+    shape: &Arc<Shape>,
+    scale: f32,
+    out: &mut Vec<Leaf>,
+    errors: &mut Vec<ConvertError>,
+) {
     let key = (Arc::as_ptr(shape) as usize, scale.to_bits());
-    let found = LEAF_CACHE.lock().ok().and_then(|cache| cache.as_ref()?.map.get(&key)?.get(shape));
+    let found = LEAF_CACHE
+        .lock()
+        .ok()
+        .and_then(|mut cache| cache.as_mut()?.get(key, shape));
     let (made, failed) = found.unwrap_or_else(|| {
         let (mut l, mut e) = (Vec::new(), Vec::new());
         leaves(shape, &Iso::IDENTITY, scale, &mut l, &mut e);
         if let Ok(mut cache) = LEAF_CACHE.lock() {
-            let cache = cache.get_or_insert_with(|| LeafCache { map: HashMap::new(), prune_at: LEAF_CACHE_MIN });
-            cache.map.insert(key, Converted { shape: Arc::downgrade(shape), leaves: l.iter().map(WeakLeaf::of).collect(), errors: e.clone() });
+            let cache = cache.get_or_insert_with(|| {
+                LeafCache::new(LEAF_CACHE_RETAINED_ENTRIES, LEAF_CACHE_RETAINED_WEIGHT)
+            });
+            cache.map.insert(
+                key,
+                Converted {
+                    shape: Arc::downgrade(shape),
+                    leaves: l.iter().map(WeakLeaf::of).collect(),
+                    errors: e.clone(),
+                },
+            );
+            cache.retain(
+                key,
+                Arc::clone(shape),
+                l.clone(),
+                e.clone(),
+                retention_weight(shape),
+            );
             if cache.map.len() > cache.prune_at {
                 cache.map.retain(|_, c| c.alive());
                 cache.prune_at = (2 * cache.map.len()).max(LEAF_CACHE_MIN);
@@ -319,9 +457,74 @@ mod tests {
         // An equal shape in another allocation is not taken for this one.
         let (d, _) = get(&Arc::new((*shape).clone()), 2.0);
         assert!(!std::ptr::eq(a[0].shape.as_ref() as *const _ as *const u8, d[0].shape.as_ref() as *const _ as *const u8));
-        // The cache does not keep converted shapes alive: gone with the last leaf using them.
-        let held = Arc::downgrade(&a[0].shape.0);
-        drop((a, b, plain));
-        assert_eq!(held.strong_count(), 0);
+    }
+
+    #[test]
+    fn retained_leaf_cache_reuses_recent_shapes_and_obeys_both_bounds() {
+        let mut cache = LeafCache::new(1, 1);
+        let first = Arc::new(Shape::Sphere { radius: 1.0 });
+        let first_key = (Arc::as_ptr(&first) as usize, 1.0f32.to_bits());
+        let (mut first_leaves, mut errors) = (Vec::new(), Vec::new());
+        leaves(&first, &Iso::IDENTITY, 1.0, &mut first_leaves, &mut errors);
+        let converted = Arc::downgrade(&first_leaves[0].shape.0);
+        cache.retain(
+            first_key,
+            Arc::clone(&first),
+            first_leaves,
+            errors,
+            retention_weight(&first),
+        );
+
+        let (cached, _) = cache.get(first_key, &first).unwrap();
+        assert!(Arc::ptr_eq(
+            &converted.upgrade().unwrap(),
+            &cached[0].shape.0
+        ));
+        drop(cached);
+
+        let too_large = Arc::new(Shape::Compound {
+            children: vec![
+                (Iso::IDENTITY, Shape::Sphere { radius: 1.0 }),
+                (Iso::IDENTITY, Shape::Sphere { radius: 2.0 }),
+            ],
+        });
+        let too_large_key = (Arc::as_ptr(&too_large) as usize, 1.0f32.to_bits());
+        let (mut large_leaves, mut errors) = (Vec::new(), Vec::new());
+        leaves(
+            &too_large,
+            &Iso::IDENTITY,
+            1.0,
+            &mut large_leaves,
+            &mut errors,
+        );
+        cache.retain(
+            too_large_key,
+            Arc::clone(&too_large),
+            large_leaves,
+            errors,
+            retention_weight(&too_large),
+        );
+        assert!(cache.get(first_key, &first).is_some());
+
+        let second = Arc::new(Shape::Sphere { radius: 3.0 });
+        let second_key = (Arc::as_ptr(&second) as usize, 1.0f32.to_bits());
+        let (mut second_leaves, mut errors) = (Vec::new(), Vec::new());
+        leaves(
+            &second,
+            &Iso::IDENTITY,
+            1.0,
+            &mut second_leaves,
+            &mut errors,
+        );
+        cache.retain(
+            second_key,
+            Arc::clone(&second),
+            second_leaves,
+            errors,
+            retention_weight(&second),
+        );
+        assert!(cache.get(first_key, &first).is_none());
+        assert!(cache.get(second_key, &second).is_some());
+        assert_eq!(converted.strong_count(), 0);
     }
 }

@@ -73,10 +73,10 @@ instructions, see [performance-progress.md](./performance-progress.md).
 
 ### Physics cooked-mesh cache
 
-- [observed: `crates/fnv-phys/src/convert.rs:158–180`] `LEAF_CACHE` currently stores weak
-  references to source shapes, converted Rapier leaves, and mesh materials. When the last
-  collider releases a leaf, that weak entry no longer avoids recooking. Its current pruning
-  threshold starts at 1,024 entries.
+- [observed: `crates/fnv-phys/src/convert.rs`] `LEAF_CACHE` has a weak index for converted
+  Rapier leaves and now strongly retains recent small model-collision conversions within
+  256 entries and 65,536 source geometry-weight units. Oversized shapes and entries evicted
+  from that bounded retention are recooked after their last collider unloads.
 - [observed: `crates/fnv-phys/src/terrain.rs:45`] Terrain is built as a Rapier triangle
   mesh with `FIX_INTERNAL_EDGES`; `PreparedTerrain::from_surface` currently receives the
   cell grid and surface, not source-file metadata.
@@ -89,9 +89,10 @@ instructions, see [performance-progress.md](./performance-progress.md).
   object/cell identifiers still need to be propagated to the physics cache.
 - [observed: `crates/fnv-install/src/lib.rs:183–225`] `EngineHome::user()` exposes the
   per-user cache root used by other generated caches.
-- [observed: `vendor/rapier3d/Cargo.toml` `serde-serialize` feature] Rapier declares
-  serialization support for its Parry and nalgebra types. A `postcard` round-trip of the
-  cooked `TriMesh` and raycast parity still need to be verified before relying on it.
+- [observed: `vendor/rapier3d/Cargo.toml` `serde-serialize` feature; resolved Parry 0.31.1
+  source] Parry's `TriMesh` serde representation includes its BVH, and `SharedShape`
+  serializes through a typed-shape representation. A `postcard` round-trip and raycast
+  parity test remain necessary before enabling persistent cooked-shape caching.
 
 ### Other requested persistent caches
 
