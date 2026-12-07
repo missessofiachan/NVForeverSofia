@@ -97,12 +97,14 @@ Implemented, but final validation is not yet complete.
   `engine/nvf-play/src/settings_layout.rs`: shared row placement and corresponding layout
   fixtures.
 - `docs/settings-reference.md` and `README.md`: usage and override documentation.
-- Root `nvf-settings-layout` tests (5) and clippy passed. The normal engine production check
-  passed before the latest `main.rs`/settings edits. A new engine check was started after
-  those edits, but its final result was not captured; rerun the scoped check before claiming
-  the current code passes. [observed: current session]
-- The focused `nvf-play` layout test was started, but its result was not captured after user
-  steering. Re-run it if needed. [observed: current session]
+- Root `nvf-settings-layout` tests (5) and clippy passed. The focused `nvf-play` layout
+  placement tests completed with 2 passed, 0 failed (2 tests ran; 3,299 filtered out).
+  The exact command line was not retained in the session output. [observed: test output,
+  2026-12-07]
+- The current engine production check passed after the latest code edits:
+  `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path engine/Cargo.toml --bin nvforever`.
+  It emitted existing workspace-unused-dependency and vendored Bevy/WGPU future-incompatibility
+  warnings, but exited successfully. [observed: current session, 2026-12-07]
 - New `profile.rs` unit tests have not run: the `nvforever` library test harness is blocked
   by a pre-existing unrelated argument-count error in
   `engine/nvforever/src/discord_rpc.rs:305` (`format_presence` call has seven arguments,
@@ -112,32 +114,51 @@ Implemented, but final validation is not yet complete.
   `cargo +nightly` (last reported version 1.102.0-nightly) for engine checks. [observed:
   current session]
 
-## Remaining work in order
+## Phase checklist and todos
 
-The session todo list tracks these tasks and dependencies. Keep it synchronized with this
-file; do not start a later phase before its prerequisite is done.
+These checkboxes mirror the session todo list below. Update both after each major change;
+keep the dependency order and never mark work done before its checks pass.
 
-1. Finish Phase 2 validation, record exact command/results and any remaining blockers.
-2. Phase 3 simulation LOD: inspect existing physics sleep/settle, animation, and Foot IK
-   paths; implement only measured-safe distance/idle LOD, with setting/layout/tests if
-   appropriate.
-3. Phase 4 deterministic AI/LOS parallelism: inspect existing `ComputeTaskPool` usage,
-   detection, alert/combat tactics, `fnv-ai`, and physics `Sync` properties. Use gather →
-   parallel read-only compute → deterministic serial apply; add parity and budget tests.
-4. Phase 5 physics cache: verify Rapier serialization support; implement bounded strong
-   `LEAF_CACHE` retention and safe persistent cooked-TriMesh/BVH caching for eligible
-   terrain/large static meshes, with async writes, invalidation, and tests.
-5. Add the separate short-TTL, movement/cell-invalidated LOS result cache in detection and
-   `fnv-ai`, with bounded memory and deterministic apply.
-6. Add the worker-thread Prepared-NIF disk cache in `engine/nvf-assets`, respecting VFS
-   source metadata, cache size, corruption fallback, and small-asset bypass.
-7. Add the parsed ESM index cache in `crates/fnv-esm`, using `Plugin::cache_identity()` and
-   not eager full-file `fingerprint()` reads.
-8. Investigate HRTF/headphone audio only after the queued cache work: inspect the current
-   audio path, output backend, platform support, and user-facing settings implications.
-9. After the work is verified, update README results and report measured gains only. Do not
-   treat cache hit rates, reduced compile time, or a feature being enabled as proof of FPS
-   improvement.
+- [x] **Navmesh cache and controls** — SQLite cache, offline prebuild, launcher and
+  pause-menu controls. Session todo: `cache-validation`, `launcher-cache-controls`,
+  `pause-cache-controls`, `final-cache-verification`.
+- [x] **Phase 1: release profile and Rapier parallelism** — implementation, scoped checks,
+  and release install completed; no in-game FPS gain measured. Session todo:
+  `phase1-release-install`.
+- [x] **Existing shader/pipeline warming** — disk caches and loading-screen prewarm already
+  exist. This is not new work; testing its effect on the user's GPU remains part of
+  profiling.
+- [ ] **Phase 2: slow-frame diagnostics (in progress)** — code and docs added; finish
+  validation and record exact results. Session todo: `phase2-slow-frame-watchdog`.
+- [ ] **Phase 3: simulation/animation LOD** — inspect current sleep/settle and animation/
+  Foot IK paths; implement safe distance/idle LOD with focused tests. Session todo:
+  `phase3-simulation-lod`.
+- [ ] **Phase 4: deterministic AI/LOS parallelism** — inspect existing `ComputeTaskPool`
+  usage and AI/detection/physics constraints; gather, parallel read-only compute, serial
+  deterministic apply; add parity and budget tests. Session todo:
+  `phase4-ai-los-parallelization`.
+- [ ] **Phase 5: cooked physics cache and cell retention** — verify Rapier serialization
+  support; add bounded strong `LEAF_CACHE` retention and a safe persistent cooked-TriMesh/
+  BVH cache for eligible terrain/large static meshes, with async writes, invalidation, and
+  tests. Session todo: `phase5-physics-bvh-cache`.
+- [ ] **Phase 6: short-TTL LOS cache** — add bounded observer/target result reuse with
+  movement, cell, door/combat/reset invalidation and deterministic apply. Session todo:
+  `physics-los-cache`.
+- [ ] **Phase 7: Prepared-NIF cache** — add worker-thread persistent caching using VFS
+  source metadata, bounded storage, corruption fallback, and small-asset bypass. Session
+  todo: `prepared-nif-disk-cache`.
+- [ ] **Phase 8: parsed ESM index cache** — use `Plugin::cache_identity()` without eager
+  full-file `fingerprint()` hashing; add safe fallback, limits, timing, and tests. Session
+  todo: `esm-index-cache`.
+- [ ] **HRTF/headphone audio investigation** — after the queued cache work, inspect the
+  current audio path, output backend, platform support, and settings implications before
+  proposing a setting. Session todo: `hrtf-audio-investigation`.
+- [ ] **Profile and benchmark the finished work** — run reproducible CPU/GPU/I/O/memory
+  measurements, worker-count and batch-size comparisons, and only test AVX2 where profiling
+  finds a suitable hotspot. Session todo: `performance-profiling-evaluation`.
+- [ ] **Final README and results report** — report exact changes and checks; state measured
+  FPS/frame-time results only and document unmeasured limits. Session todo:
+  `performance-readme-results`.
 
 ## Performance measurement plan
 
@@ -161,11 +182,11 @@ file; do not start a later phase before its prerequisite is done.
 
 ## Worktree and safety notes
 
-- Last confirmed status included Phase 1/2 modifications in `.gitignore`, both Cargo
-  manifests/lockfiles, `crates/fnv-phys/Cargo.toml`, README, settings layout, engine settings,
-  profile/main, and `docs/settings-reference.md`; `docs/handoff/performance-research.md`
-  was untracked. Confirm `git status --short` before further edits because a later status
-  command was interrupted by user steering. [observed: current session]
+- The last full status, before this progress handoff was created, showed Phase 1/2
+  modifications in `.gitignore`, both Cargo manifests/lockfiles, `crates/fnv-phys/Cargo.toml`,
+  README, settings layout, engine settings/profile/main, and `docs/settings-reference.md`;
+  the research note was untracked. Confirm `git status --short` before staging or committing
+  because status may have changed since that snapshot. [observed: current session]
 - `NVForeverSofia-windows-x86_64.zip` is untracked and must remain untouched. Do not edit
   `build-and-install.sh`; it has completed successfully.
 - Do not inspect game binaries, leaked source, holdouts, or `nv-rs`; do not include game

@@ -4,6 +4,9 @@ This note preserves the verified repository findings gathered before the next pe
 changes. It distinguishes existing behaviour from proposed work; the cache and diagnostic
 ideas below are not claims of measured improvement.
 
+For the current phase checklist, implementation status, validation blockers, and continuation
+instructions, see [performance-progress.md](./performance-progress.md).
+
 ## What is already in the repository
 
 ### Navmesh cache
@@ -178,12 +181,14 @@ gameplay, not to assume they will.
 - [observed: `docs/design/navmesh.md` §1 and prior validation] No game Data folder was
   available for the navmesh cold/warm benchmark. The current release-profile changes also
   have no measured in-game FPS result.
-- [observed: session state at the time of writing] Phase 1 code and scoped tests/checks
-  were completed earlier; the post-change `build-and-install.sh` release run was still
-  active. The script and the untracked ZIP are unrelated user files and must remain
-  untouched.
-- [in progress at the time of this update] Slow-frame diagnostics have been added, but their
-  final scoped validation is pending. Simulation LOD, AI/LOS parallelism, persistent
-  physics BVH cache, movement-invalidated LOS cache, Prepared-NIF cache, and Parsed ESM
-  cache remain follow-up work. Their performance gains must be measured rather than inferred
-  from the presence of a cache or optimization.
+- [observed: prior session] Phase 1 code and scoped tests/checks were completed; the
+  post-change `build-and-install.sh` release run later completed successfully. The script
+  and untracked ZIP remain protected from edits.
+- [observed: session validation, 2026-12-07] Slow-frame diagnostics' engine release check
+  and settings-layout tests passed; the focused profile unit tests remain blocked by the
+  unrelated `discord_rpc.rs` test-harness compile error. The current implementation status,
+  exact check result, and remaining phases are tracked in
+  [performance-progress.md](./performance-progress.md). Simulation LOD, AI/LOS parallelism,
+  persistent physics BVH cache, movement-invalidated LOS cache, Prepared-NIF cache, and
+  Parsed ESM cache remain follow-up work. Their performance gains must be measured rather
+  than inferred from the presence of a cache or optimization.
