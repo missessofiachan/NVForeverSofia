@@ -1,0 +1,174 @@
+# Performance work progress and continuation handoff
+
+Updated 2026-12-07. Keep this file current after every major implementation, verification,
+or measurement change so work can resume without relying on chat history.
+
+## Overall goal and measurement rule
+
+The user wants a staged performance effort for NVForeverSofia, followed by a clear report of
+what changed and what improved. Do not claim an FPS gain from an optimization alone. No
+representative in-game before/after FPS benchmark has been recorded for the current work.
+[observed: current session]
+
+The user's machine is reported to have a 20-core CPU, RTX 4080 Super, and observed game CPU
+use around 2.2 cores at most. This is a useful profiling hypothesis, not a verified
+measurement; first determine whether the run is CPU-bound, GPU-bound, capped, or waiting on
+storage/memory. [observed: user report, 2026-12-07]
+
+The research and measurement plan—including GPU/Vulkan, SSD/I/O, memory, worker scaling,
+SIMD/AVX2, shader cache comparisons, and limitations—is in
+[performance-research.md](./performance-research.md).
+
+## Completed work
+
+### SQLite navmesh cache and controls
+
+- The SQLite navmesh cache, offline prebuild command, and launcher/pause-menu cache controls
+  were implemented and verified earlier; the feature was committed as
+  `44262b69234e57abeda2e468447b14d53804de16`. [observed: prior session handoff]
+- The full-master graph build was measured at about 0.33 seconds, but no game-install
+  cold-versus-warm benchmark was available. This is not a general gameplay FPS result.
+  [documented: `docs/design/navmesh.md` §1]
+- Detailed implementation, tests, cache key limitations, and verification are preserved in
+  the earlier continuation note described by the session history; consult
+  [navmesh design](../design/navmesh.md) and [performance research](./performance-research.md)
+  before changing that feature.
+
+### Phase 1: release profile and Rapier parallelism
+
+- Both workspaces use thin LTO and one codegen unit for `release`; `release-quick` disables
+  LTO and uses 16 codegen units while retaining incremental compilation. [observed:
+  `Cargo.toml`, `engine/Cargo.toml`]
+- `crates/fnv-phys` enables Rapier `parallel` alongside `enhanced-determinism`. Default
+  panic unwinding was retained because the code uses `catch_unwind`. [observed:
+  `crates/fnv-phys/Cargo.toml`; call sites cited in `docs/handoff/performance-research.md`]
+- README documentation, `.gitignore`, and both Cargo lockfiles were updated. The root
+  ignore now covers `/vendor/rapier3d/target/`; do not inspect or manually remove build
+  target contents. [observed: prior session handoff]
+- Scoped checks passed: root/engine binary checks, release and release-quick engine checks,
+  `fnv-phys` debug/release tests (248 passed, 1 ignored each), `fnv-phys` release clippy,
+  Rapier determinism across 1/2/8 workers, and root/engine cargo-deny. [observed: prior
+  session verification]
+- A post-change `build-and-install.sh` run completed successfully. The script was not
+  edited. [observed: prior session]
+- No in-game FPS gain was measured. LTO and Rapier parallelism remain plausible
+  CPU-bound-work optimizations, not measured outcomes. [hypothesis]
+
+### Existing shader/pipeline warming (not new work in this sequence)
+
+- The engine already persists composed shaders, a driver pipeline cache, and a pipeline
+  manifest, and prewarms loaded meshes under start/travel loading screens. The prewarm
+  restores frustum culling before the screen drops. [observed:
+  `engine/nvforever/src/pipeline_disk_cache.rs:1–95`,
+  `engine/nvforever/src/pipeline_prewarm.rs:1–30`]
+- A recorded Novac scenario reports aggregate pipeline-ready times of 6.3 s in the
+  unmodified comparison, 6.4 s on the first implementation run, and 1.2 s on the second
+  run with a warm NVIDIA cache; with a cold NVIDIA cache the respective figures were
+  21.7 s, 17.7 s, and 1.1 s. The same record reports loading-screen waits separately.
+  These are one scenario's pipeline timings, not sustained FPS results or a prediction for
+  the user's GPU/driver. [observed: `engine/nvforever/src/pipeline_disk_cache.rs:4–27`]
+- In that prewarm observation, about 4,800 meshes were drawn under the screen; 43 pipelines
+  were requested after it versus 45 without prewarm. The intent is first-use hitch reduction,
+  not assumed steady-state FPS. [observed:
+  `engine/nvforever/src/pipeline_prewarm.rs:18–25`]
+- Use `NVF_PIPELINE_CACHE=0` and `NVF_PIPELINE_PREWARM=0` for controlled comparisons. Do not
+  add a second warm-up mechanism unless measurements show a remaining gap. [observed:
+  `engine/nvforever/src/pipeline_disk_cache.rs:71–73`,
+  `engine/nvforever/src/pipeline_prewarm.rs:49`]
+
+## Current in-progress work
+
+### Phase 2: slow-frame diagnostics
+
+Implemented, but final validation is not yet complete.
+
+- `engine/nvforever/src/main.rs`: added `--slow-frame-log-ms` and
+  `NVF_SLOW_FRAME_LOG_MS`; CLI/environment override is set before logging setup. The most
+  recent edit removed the `requires = "play"` constraint so the environment override also
+  works on default play startup.
+- `engine/nvforever/src/profile.rs`: threshold state, span timing buckets, 60-frame
+  summaries, optional GPU sample, and unit tests. CPU span buckets use system-name
+  classification and may overlap across threads; do not treat them as exclusive wall-clock
+  time.
+- `engine/nvforever/src/settings.rs`: Debug settings row; the most recent edit adds a
+  nonstandard CLI/env threshold to the disabled choice list so the active override is
+  visible.
+- `crates/nvf-settings-layout/src/lib.rs`,
+  `engine/nvf-play/src/settings_layout.rs`: shared row placement and corresponding layout
+  fixtures.
+- `docs/settings-reference.md` and `README.md`: usage and override documentation.
+- Root `nvf-settings-layout` tests (5) and clippy passed. The normal engine production check
+  passed before the latest `main.rs`/settings edits. A new engine check was started after
+  those edits, but its final result was not captured; rerun the scoped check before claiming
+  the current code passes. [observed: current session]
+- The focused `nvf-play` layout test was started, but its result was not captured after user
+  steering. Re-run it if needed. [observed: current session]
+- New `profile.rs` unit tests have not run: the `nvforever` library test harness is blocked
+  by a pre-existing unrelated argument-count error in
+  `engine/nvforever/src/discord_rpc.rs:305` (`format_presence` call has seven arguments,
+  function takes eight). Do not fix this unrelated error as part of Phase 2. [observed:
+  current validation]
+- The host Rust 1.95.0-nightly is too old for Bevy 0.20.1. Use the `fedora` distrobox with
+  `cargo +nightly` (last reported version 1.102.0-nightly) for engine checks. [observed:
+  current session]
+
+## Remaining work in order
+
+The session todo list tracks these tasks and dependencies. Keep it synchronized with this
+file; do not start a later phase before its prerequisite is done.
+
+1. Finish Phase 2 validation, record exact command/results and any remaining blockers.
+2. Phase 3 simulation LOD: inspect existing physics sleep/settle, animation, and Foot IK
+   paths; implement only measured-safe distance/idle LOD, with setting/layout/tests if
+   appropriate.
+3. Phase 4 deterministic AI/LOS parallelism: inspect existing `ComputeTaskPool` usage,
+   detection, alert/combat tactics, `fnv-ai`, and physics `Sync` properties. Use gather →
+   parallel read-only compute → deterministic serial apply; add parity and budget tests.
+4. Phase 5 physics cache: verify Rapier serialization support; implement bounded strong
+   `LEAF_CACHE` retention and safe persistent cooked-TriMesh/BVH caching for eligible
+   terrain/large static meshes, with async writes, invalidation, and tests.
+5. Add the separate short-TTL, movement/cell-invalidated LOS result cache in detection and
+   `fnv-ai`, with bounded memory and deterministic apply.
+6. Add the worker-thread Prepared-NIF disk cache in `engine/nvf-assets`, respecting VFS
+   source metadata, cache size, corruption fallback, and small-asset bypass.
+7. Add the parsed ESM index cache in `crates/fnv-esm`, using `Plugin::cache_identity()` and
+   not eager full-file `fingerprint()` reads.
+8. Investigate HRTF/headphone audio only after the queued cache work: inspect the current
+   audio path, output backend, platform support, and user-facing settings implications.
+9. After the work is verified, update README results and report measured gains only. Do not
+   treat cache hit rates, reduced compile time, or a feature being enabled as proof of FPS
+   improvement.
+
+## Performance measurement plan
+
+- Capture the same repeatable gameplay scene in release builds. Record build/profile,
+  hardware, resolution, settings, actor count, frame cap/VSync state, and whether caches are
+  cold or warm. Measure median and p95/p99 frame times, FPS, main-thread time, total CPU
+  utilization, GPU timings, storage activity, and memory/paging as available.
+- The user reports about 2.2 cores used on a 20-core CPU. Profile first; low usage can also
+  mean a frame cap, GPU wait, synchronization, or serial bottleneck. If CPU-bound, compare
+  the existing task pool with multiple worker counts and batch sizes; do not spawn threads
+  for each request. Require deterministic output parity and repeatable frame-time gains.
+- On the RTX 4080 Super/Vulkan path, use engine GPU timings plus a GPU frame capture (for
+  example Nsight Graphics or RenderDoc where supported). For streaming stutters, measure
+  I/O latency/throughput and process memory, paging, and allocation pressure. Compare cold
+  and warm asset/pipeline runs separately.
+- Consider AVX2 only after profiling finds a dense, regular numeric hotspot; keep a portable
+  CPU path unless the project's supported hardware policy is explicitly changed. Rapier
+  SIMD feature compatibility with `parallel` + `enhanced-determinism` is not yet verified.
+- No game Data directory is available in this environment, so in-game performance/cache
+  benchmarks may remain blocked until the user can run the build on their install.
+
+## Worktree and safety notes
+
+- Last confirmed status included Phase 1/2 modifications in `.gitignore`, both Cargo
+  manifests/lockfiles, `crates/fnv-phys/Cargo.toml`, README, settings layout, engine settings,
+  profile/main, and `docs/settings-reference.md`; `docs/handoff/performance-research.md`
+  was untracked. Confirm `git status --short` before further edits because a later status
+  command was interrupted by user steering. [observed: current session]
+- `NVForeverSofia-windows-x86_64.zip` is untracked and must remain untouched. Do not edit
+  `build-and-install.sh`; it has completed successfully.
+- Do not inspect game binaries, leaked source, holdouts, or `nv-rs`; do not include game
+  data/dumps; do not write to the game installation or `Documents\My Games\FalloutNV`.
+- Follow `CLAUDE.md` scoped checks, do not manually edit Cargo lockfiles, and avoid broad
+  formatting that would create unrelated diffs. No commits or pushes were requested.
