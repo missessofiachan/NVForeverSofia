@@ -19,6 +19,7 @@ pub mod raw;
 pub mod schema;
 pub mod survey;
 pub mod text_guess;
+mod cache;
 
 pub use loadorder::LoadOrder;
 pub use plugin::{Plugin, PluginHeader};

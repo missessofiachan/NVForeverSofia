@@ -249,6 +249,28 @@ measured FPS result. [observed: implementation and current validation]
   `NVF_DATA` or `NVF_EXE` is configured in this environment, so game-data smoke scenarios
   were not run. [observed: command output/environment]
 
+## Phase 6 findings: existing line-of-sight reuse
+
+- The planned observer/target LOS cache is already implemented in
+  `engine/nvforever/src/detection.rs`; no duplicate cache was added. It keys the last
+  measurement by detector, target, and camera/eyes mode. When both endpoints remain within
+  4 game units, an answer is reused once before a recast when the pair is within budget.
+  The cache is rebuilt from the current measured pairs every round and discarded after a
+  slow measurement interval; over-budget pairs retain their last answer until their age
+  puts them first for a later cast. [observed: current source]
+- A 512-ray measurement budget prioritizes player pairs and each fighter's current or
+  previous combat target; other deferred pairs are age-prioritized. `NVF_PLAY_TEST_SIGHT_CHECK=1`
+  bypasses the kept/shared shortcuts for comparison and logs answer differences.
+  [observed: current source]
+- Existing profile notes in `detection.rs` report a battle with 118 actors falling from
+  21.6 ms/frame average and 140–166 ms slow measurements to 5.0 ms/frame average and at
+  most 39 ms per measurement frame with a 512-ray budget. These are historical project
+  profile notes, not a general or newly reproduced FPS claim. [observed: source comments,
+  battle-50 profile, 2026-11-06]
+- The focused serial/parallel LOS parity test is being attempted with
+  `distrobox enter fedora -- cargo +nightly test --manifest-path engine/Cargo.toml --release --locked -p nvforever --lib detection::tests::parallel_sight_batch_matches_serial_answers_in_input_order`.
+  Record its result before marking this phase done. [observed: command started]
+
 ## Phase checklist and todos
 
 These checkboxes mirror the session todo list below. Update both after each major change;
@@ -280,21 +302,58 @@ keep the dependency order and never mark work done before its checks pass.
   production checks pass. Engine-wide tests/clippy have unrelated blockers recorded above.
   Commit before advancing; no performance gain has been measured. Session
   todo: `phase5-physics-bvh-cache`.
-- [ ] **Phase 6: short-TTL LOS cache** — add bounded observer/target result reuse with
-  movement, cell, door/combat/reset invalidation and deterministic apply. Session todo:
-  `physics-los-cache`.
+- [ ] **Phase 6: short-TTL LOS cache** — existing observer/target reuse, movement checks,
+  recast fairness, ray budget, and diagnostic parity mode are documented above. The
+  focused test is blocked by the existing `discord_rpc.rs:305` test-harness compile error;
+  no duplicate implementation is planned. Session todo: `physics-los-cache` (blocked).
 - [ ] **Phase 7: Prepared-NIF cache** — add worker-thread persistent caching using VFS
   source metadata, bounded storage, corruption fallback, and small-asset bypass. Session
   todo: `prepared-nif-disk-cache`.
-- [ ] **Phase 8: parsed ESM index cache** — use `Plugin::cache_identity()` without eager
-  full-file `fingerprint()` hashing; add safe fallback, limits, timing, and tests. Session
-  todo: `esm-index-cache`.
-- [ ] **HRTF/headphone audio investigation** — after the queued cache work, inspect the
-  current audio path, output backend, platform support, and settings implications before
-  proposing a setting. Session todo: `hrtf-audio-investigation`.
+- [x] **Phase 8: parsed ESM index cache** — file-backed plugin opens persist structural
+  nodes under the user cache using the cache version and `cache_identity()` path/size/mtime;
+  no eager `fingerprint()` hashing is used. Small plugins under 256 KiB bypass disk I/O;
+  corrupt entries fall back to parsing, writes are atomic, and the cache is bounded at
+  1 GiB. Cache hits rebuild nodes over mapped source bytes, while load-order FormID/EditorID
+  indexes continue through their existing path. `cargo test --release --locked -p fnv-esm`
+  passed (29 unit and 19 synthetic tests), and
+  `cargo clippy --release --locked -p fnv-esm --all-targets -- -D warnings` passed.
+  `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path
+  engine/Cargo.toml --bin nvforever` also passed. [observed: current session, 2026-12-07]
+  Session todo: `phase8-esm-index-cache` (done).
+- [ ] **Phase 9: hybrid CPU topology and worker placement** — detect P/E core topology,
+  size and place Bevy/Rayon/background workers safely, add the restart-required
+  `hybrid-cpu-mode` setting and overrides, and report detected topology at startup. Preserve
+  uniform behavior when detection or placement is unavailable. Session todo:
+  `phase9-hybrid-cpu`.
+- [ ] **Phase 10: streamed-cell commit budgets** — retain the existing render-spawn and
+  asset-upload budgets, but bound whole-cell physics insertion, inline player-cell loads,
+  and completed texture-worker ingestion. Measure each phase separately; a cell-count cap
+  is not a per-frame time bound. Session todo: `phase10-streaming-budgets`.
+- [ ] **Phase 11: ragdoll concurrency budget** — add a measured cap on simultaneously
+  moving ragdolls rather than relying only on awake-duration limits; preserve priority for
+  nearby/recent deaths and keep gore behavior explicit. Session todo:
+  `phase11-ragdoll-budget`.
+- [ ] **Phase 12: actor pose and transient-effect budgets** — budget full-population Foot
+  IK/limb publishing and add global particle/casing limits where current per-burst or
+  lifetime limits do not bound total work. Keep player and nearby combat actors responsive.
+  Session todo: `phase12-actor-fx-budgets`.
+- [ ] **Phase 13: indexing and lookup audit** — complete the requested read-only audit of
+  the named AI, simulation, ESM, BSA, combat, script, physics, asset, and engine paths;
+  rank any code changes separately and do not index tiny collections or cold UI paths.
+  Session todo: `phase13-indexing-audit`.
+- [ ] **HRTF/headphone audio investigation** — inspect the current audio path, output
+  backend, platform support, and settings implications before proposing a setting. Session
+  todo: `hrtf-audio-investigation`.
 - [ ] **Profile and benchmark the finished work** — run reproducible CPU/GPU/I/O/memory
   measurements, worker-count and batch-size comparisons, and only test AVX2 where profiling
   finds a suitable hotspot. Session todo: `performance-profiling-evaluation`.
+- [ ] **Capture a gameplay profile from the installed instrumented build** — the
+  `JOBS=8 ./build-and-install.sh --instrumented` run passed and installed all four binaries
+  to `/var/mnt/nvme-game-1/nvfor`; the installed `nvforever` matches
+  `engine/target-profile/release/nvforever` by SHA-256. No gameplay profile has been captured
+  yet. Launch a representative scene with `NVF_PLAY_TEST_PROFILE=120` and record frame/span
+  output plus the ESM `cold_parse_ms`/`warm_cache_ms` lines. [observed: current session,
+  2026-12-07] Session todo: `profile-gameplay-capture`.
 - [ ] **Final README and results report** — report exact changes and checks; state measured
   FPS/frame-time results only and document unmeasured limits. Session todo:
   `performance-readme-results`.

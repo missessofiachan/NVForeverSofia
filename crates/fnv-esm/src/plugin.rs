@@ -52,18 +52,71 @@ pub struct Plugin {
 impl Plugin {
     /// Memory-map the file; records reference the mapping without copying.
     pub fn open(path: impl AsRef<Path>) -> Result<Plugin, EsmError> {
-        let p = path.as_ref();
-        let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let metadata = std::fs::metadata(p)?;
-        let path = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        Self::open_with_cache(path.as_ref(), None)
+    }
+
+    /// Open with an optional persistent structural-index cache under `cache_dir`.
+    pub fn open_cached(path: impl AsRef<Path>, cache_dir: &Path) -> Result<Plugin, EsmError> {
+        Self::open_with_cache(path.as_ref(), Some(cache_dir))
+    }
+
+    fn open_with_cache(path: &Path, cache_dir: Option<&Path>) -> Result<Plugin, EsmError> {
+        let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let metadata = std::fs::metadata(path)?;
+        let source = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let modified = metadata
             .modified()
             .ok()
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|duration| duration.as_nanos());
-        let mut plugin = Plugin::parse_bytes(map_file(p)?, name)?;
-        plugin.cache_identity = Some((path, metadata.len(), modified));
-        Ok(plugin)
+        let file_size = metadata.len();
+        let data = map_file(path)?;
+        let (nodes, cold_parse_ms, store_cache) = match cache_dir.filter(|_| {
+            file_size >= crate::cache::MIN_PLUGIN_BYTES && data.len() as u64 == file_size
+        }) {
+            Some(dir) => {
+                let warm_started = std::time::Instant::now();
+                if let Some(nodes) = crate::cache::load(dir, &source, file_size, modified, &data) {
+                    tracing::info!(
+                        plugin = %name,
+                        warm_cache_ms = warm_started.elapsed().as_secs_f64() * 1000.0,
+                        "loaded ESM structural index cache"
+                    );
+                    (nodes, None, None)
+                } else {
+                    let parse_started = std::time::Instant::now();
+                    let nodes = raw::parse_nodes(&data, 0, data.len(), 0)?;
+                    let elapsed = parse_started.elapsed().as_secs_f64() * 1000.0;
+                    (nodes, Some(elapsed), Some(dir))
+                }
+            }
+            None => (raw::parse_nodes(&data, 0, data.len(), 0)?, None, None),
+        };
+        let first = match nodes.first() {
+            Some(Node::Record(r)) if &r.header.sig == b"TES4" => r,
+            _ => {
+                return Err(EsmError::Structure { offset: 0, msg: "file does not start with a TES4 record".into() })
+            }
+        };
+        let header = parse_header(first)?;
+        if let Some(dir) = store_cache {
+            match crate::cache::store(dir, &source, file_size, modified, &nodes) {
+                Ok(true) => {}
+                Ok(false) => tracing::debug!(plugin = %name, "ESM index cache entry exceeds the per-file limit"),
+                Err(error) => tracing::warn!(plugin = %name, %error, "could not save ESM index cache"),
+            }
+        }
+        if let Some(cold_parse_ms) = cold_parse_ms {
+            tracing::info!(plugin = %name, cold_parse_ms, "parsed ESM structural index");
+        }
+        Ok(Plugin {
+            name,
+            nodes,
+            header,
+            file_size,
+            cache_identity: Some((source, file_size, modified)),
+            fingerprint: OnceLock::new(),
+        })
     }
 
     /// Parse a copy of `data`.

@@ -1536,6 +1536,7 @@ dependencies = [
  "fnv-inflate",
  "fnv-util",
  "memmap2",
+ "postcard",
  "proptest",
  "rayon",
  "serde",

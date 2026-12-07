@@ -3333,6 +3333,7 @@ dependencies = [
  "fnv-inflate",
  "fnv-util",
  "memmap2",
+ "postcard",
  "rayon",
  "serde",
  "serde_json",

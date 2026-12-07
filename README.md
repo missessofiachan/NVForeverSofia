@@ -142,6 +142,23 @@ work on busy scenes; no in-game FPS gain has been measured.
 [documented: [detection batches](engine/nvforever/src/detection.rs),
 [round hostility](crates/fnv-game/src/awareness.rs)]
 
+Detection reuses a prior line-of-sight answer for a still observer/target pair when both
+endpoints remain within 4 game units; under budget, it is reused once before a recast.
+The 512-ray budget prioritizes the player and current combat targets, then rotates older
+deferred pairs.
+`NVF_PLAY_TEST_SIGHT_CHECK=1` compares these shortcuts with fresh rays. The detector's
+profile notes report a reduction from 21.6 to 5.0 ms per frame in a 118-actor battle at
+the 512-ray budget; this is a recorded profile, not a general FPS guarantee.
+[observed: [detection implementation and profile notes](engine/nvforever/src/detection.rs)]
+
+File-backed ESM plugins also use a persistent structural-index cache in NVForever's cache
+folder. It keys entries by cache version and source path, size, and modification time
+without hashing the full plugin; small plugins under 256 KiB bypass it. Cache hits reuse
+the parsed node layout over the mapped source bytes, while normal FormID/EditorID index
+construction still runs. This targets repeat startup parsing, not per-frame FPS; its
+real-world startup benefit has not yet been measured.
+[documented: [ESM cache](crates/fnv-esm/src/cache.rs), [plugin loading](crates/fnv-esm/src/plugin.rs)]
+
 These settings may improve CPU-bound frame time through optimized code and parallel
 physics work, but actual FPS gains depend on the scene and hardware and have not been
 measured in-game. Release retains Rust's default unwind behavior because the engine and
@@ -296,6 +313,20 @@ Compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-co
 ```bash
 ./build-and-install.sh
 ```
+
+For Bevy span profiling, build and install the instrumented release binaries, then launch
+the game with a profile window:
+
+```bash
+JOBS=8 ./build-and-install.sh --instrumented
+cd /var/mnt/nvme-game-1/nvfor
+NVF_PLAY_TEST_PROFILE=120 ./nvforever --data "<path to Fallout New Vegas>/Data"
+```
+
+The profile lines are written to the game log; plugin startup also reports
+`cold_parse_ms` or `warm_cache_ms` for cached ESM indexes. [documented:
+[profiling instructions](docs/design/frame-rate-audit.md),
+[ESM cache timing](crates/fnv-esm/src/plugin.rs)]
 
 ---
 

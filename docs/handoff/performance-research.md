@@ -128,9 +128,12 @@ instructions, see [performance-progress.md](./performance-progress.md).
   `cache_identity()` and a separate lazy `fingerprint()` hook. The Parsed ESM cache still
   needs inspection of `Plugin::load`, node serialization, and downstream raw-byte needs;
   no conclusion about safe lazy-byte behaviour has been established.
-- [not yet inspected] The full `nvf-assets::PreparedModel` payload and its derived tangent,
-  PBR/BC5, and skinning fields have not yet been checked for `serde` compatibility or
-  stable cache identity. The Prepared-NIF cache design remains open.
+- [observed: source inspection] `nvf-assets::PreparedModel` is not directly serializable:
+  it contains Bevy mesh/material/bindpose handles, rig data, and model metadata, while
+  worker preparation reserves handles and returns separate `DeferredAssets`. A persistent
+  cache therefore needs a plain CPU-side DTO and explicit asset-handle reconstruction, not
+  `serde` on `PreparedModel`. Stable VFS source identity and which prepared fields can safely
+  be reconstructed remain to be designed.
 - [not yet researched] HRTF support, the current audio spatialization path, and backend
   constraints have not been investigated.
 
@@ -200,6 +203,7 @@ gameplay, not to assume they will.
   implemented with focused physics tests; its engine checks and in-game performance
   measurement are tracked there. AI/LOS parallelism is present but its new parity test and
   performance validation remain outstanding. Persistent cooked-physics caching is now
-  implemented and tested; movement-invalidated LOS, Prepared-NIF, and parsed ESM caches
-  remain follow-up work. No cache performance gain has been measured, so results must not
-  be inferred from the implementation alone.
+  implemented and tested. Short-lived LOS answer reuse and its budget/fairness path already
+  exist in `engine/nvforever/src/detection.rs`; see the Phase 6 findings in
+  [performance-progress.md](./performance-progress.md). Prepared-NIF and parsed ESM caches
+  remain follow-up work. No new cache performance gain has been measured in this session.

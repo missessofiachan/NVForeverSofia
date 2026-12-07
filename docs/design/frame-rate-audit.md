@@ -78,6 +78,11 @@ not zero GPU cost.
 sync off and disables the frame cap settings; match effective presentation settings
 before comparing instrumentation overhead.
 
+On Linux, `build-and-install.sh --instrumented` builds the engine with
+`nvforever/profile` in the separate `engine/target-profile` directory and installs that
+binary alongside the other release tools. Run it with `NVF_PLAY_TEST_PROFILE=<seconds>`
+to collect the span summary; the ordinary build path remains uninstrumented.
+
 ### Tracy: the same spans on a live timeline
 
 The span profile above sums spans into log lines; the Tracy profiler shows them on a

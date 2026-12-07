@@ -60,13 +60,26 @@ pub struct OpenedPlugins {
 /// copy, past the 255th (`fnv_esm::loadorder::drop_unloadable`). The game goes on without
 /// them; a line for each is printed now (the log is not up yet) and kept for the log.
 pub fn open_plugins(names: &[String], file_of: impl Fn(&str) -> PathBuf) -> OpenedPlugins {
+    open_plugins_with_cache(names, file_of, None)
+}
+
+/// Open the game's plugins, using `cache_dir` for large files when provided.
+pub fn open_plugins_with_cache(
+    names: &[String],
+    file_of: impl Fn(&str) -> PathBuf,
+    cache_dir: Option<&Path>,
+) -> OpenedPlugins {
     let mut dropped = Vec::new();
     let mut plugins = Vec::with_capacity(names.len());
     for n in names {
         // The file whatever its case on disk (a case-sensitive copy may hold
         // `deadmoney.esm`; #995); the plugin keeps the name the load order gives it.
         let path = file_of(n);
-        match EsmPlugin::open(path) {
+        let opened = match cache_dir {
+            Some(dir) => EsmPlugin::open_cached(&path, dir),
+            None => EsmPlugin::open(path),
+        };
+        match opened {
             Ok(mut p) => {
                 p.name = n.clone();
                 plugins.push(p)

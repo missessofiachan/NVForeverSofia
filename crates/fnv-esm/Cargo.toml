@@ -10,6 +10,7 @@ fnv-util = { path = "../fnv-util" }
 fnv-inflate = { path = "../fnv-inflate" }
 serde_json.workspace = true
 serde.workspace = true
+postcard.workspace = true
 thiserror.workspace = true
 bytes = "1.9"
 memmap2 = "0.9"

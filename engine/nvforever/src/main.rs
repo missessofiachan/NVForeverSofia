@@ -1689,6 +1689,11 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     // turned-off folder's plugin is not opened and the list order picks between two copies.
     let t0 = std::time::Instant::now();
     let mods_dir = mods.first().cloned().unwrap_or_default();
+    let esm_cache_dir = if stock_benchmark {
+        None
+    } else {
+        fnv_install::EngineHome::user().map(|home| home.cache().join("esm-index"))
+    };
     let launcher_layers: Vec<PathBuf> = if mo2.is_some() {
         Vec::new()
     } else if !args.mod_layers.is_empty() {
@@ -1701,11 +1706,19 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     let opened = if stock_benchmark {
         world::open_plugins(&args.plugins, |n| fnv_install::plugins::plugin_path_in(args.data(), &[], n))
     } else if mo2.is_some() {
-        world::open_plugins(&args.plugins, |n| fnv_install::plugins::plugin_path_in(args.data(), &mods, n))
+        world::open_plugins_with_cache(
+            &args.plugins,
+            |n| fnv_install::plugins::plugin_path_in(args.data(), &mods, n),
+            esm_cache_dir.as_deref(),
+        )
     } else {
         let layered = fnv_install::plugins::layered_plugin_files(&launcher_layers, mods_dir.is_dir().then_some(mods_dir.as_path()));
         let link_into = mods_dir.is_dir().then_some(mods_dir.as_path());
-        world::open_plugins(&args.plugins, |n| fnv_install::plugins::plugin_path_layered(args.data(), &layered, link_into, n))
+        world::open_plugins_with_cache(
+            &args.plugins,
+            |n| fnv_install::plugins::plugin_path_layered(args.data(), &layered, link_into, n),
+            esm_cache_dir.as_deref(),
+        )
     };
     pre_window.plugins = t0.elapsed().as_secs_f64();
     args.plugins = opened.plugins.iter().map(|p| p.name.clone()).collect();
