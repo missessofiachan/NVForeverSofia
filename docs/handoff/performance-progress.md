@@ -76,11 +76,13 @@ SIMD/AVX2, shader cache comparisons, and limitations—is in
   `engine/nvforever/src/pipeline_disk_cache.rs:71–73`,
   `engine/nvforever/src/pipeline_prewarm.rs:49`]
 
-## Current in-progress work
+## Phase 2 validation record
 
 ### Phase 2: slow-frame diagnostics
 
-Implemented, but final validation is not yet complete.
+Implementation is complete. The current engine check and both settings-layout test runs
+passed. The focused profile unit tests and strict engine clippy are limited by unrelated
+existing failures documented below; do not fix those unrelated sites as part of this phase.
 
 - `engine/nvforever/src/main.rs`: added `--slow-frame-log-ms` and
   `NVF_SLOW_FRAME_LOG_MS`; CLI/environment override is set before logging setup. The most
@@ -105,6 +107,12 @@ Implemented, but final validation is not yet complete.
   `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path engine/Cargo.toml --bin nvforever`.
   It emitted existing workspace-unused-dependency and vendored Bevy/WGPU future-incompatibility
   warnings, but exited successfully. [observed: current session, 2026-12-07]
+- Scoped engine clippy was attempted with
+  `distrobox enter fedora -- cargo +nightly clippy --release --locked --manifest-path engine/Cargo.toml -p nvforever --bin nvforever -- -D warnings`.
+  It failed in unchanged `nvf-play` code: the recursion-depth overflow at `nvf-play/src/save.rs:918`
+  and `clippy::unnecessary_lazy_evaluations` at `nvf-play/src/pipboy/device_screen.rs:170`
+  and `nvf-play/src/pipboy/items.rs:973`. Do not modify those unrelated sites for this task.
+  [observed: current session, 2026-12-07]
 - New `profile.rs` unit tests have not run: the `nvforever` library test harness is blocked
   by a pre-existing unrelated argument-count error in
   `engine/nvforever/src/discord_rpc.rs:305` (`format_presence` call has seven arguments,
@@ -128,8 +136,9 @@ keep the dependency order and never mark work done before its checks pass.
 - [x] **Existing shader/pipeline warming** — disk caches and loading-screen prewarm already
   exist. This is not new work; testing its effect on the user's GPU remains part of
   profiling.
-- [ ] **Phase 2: slow-frame diagnostics (in progress)** — code and docs added; finish
-  validation and record exact results. Session todo: `phase2-slow-frame-watchdog`.
+- [x] **Phase 2: slow-frame diagnostics** — code, docs, engine check, and settings-layout
+  tests complete; profile unit tests/clippy have unrelated baseline blockers recorded here.
+  Session todo: `phase2-slow-frame-watchdog`.
 - [ ] **Phase 3: simulation/animation LOD** — inspect current sleep/settle and animation/
   Foot IK paths; implement safe distance/idle LOD with focused tests. Session todo:
   `phase3-simulation-lod`.

@@ -185,9 +185,10 @@ gameplay, not to assume they will.
   post-change `build-and-install.sh` release run later completed successfully. The script
   and untracked ZIP remain protected from edits.
 - [observed: session validation, 2026-12-07] Slow-frame diagnostics' engine release check
-  and settings-layout tests passed; the focused profile unit tests remain blocked by the
-  unrelated `discord_rpc.rs` test-harness compile error. The current implementation status,
-  exact check result, and remaining phases are tracked in
+  and settings-layout tests passed; scoped engine clippy is blocked by unchanged findings in
+  `nvf-play`, and focused profile unit tests remain blocked by the unrelated
+  `discord_rpc.rs` test-harness compile error. The current implementation status, exact check
+  results, and remaining phases are tracked in
   [performance-progress.md](./performance-progress.md). Simulation LOD, AI/LOS parallelism,
   persistent physics BVH cache, movement-invalidated LOS cache, Prepared-NIF cache, and
   Parsed ESM cache remain follow-up work. Their performance gains must be measured rather
