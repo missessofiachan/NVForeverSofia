@@ -82,18 +82,7 @@ OK uses the archive as it is. Manual lists the files, and `<data>` is the
 folder that becomes the mod. Nothing is copied until OK, and it is not copied
 into Data.
 
-## Navmesh cache
 
-The launcher's **Game folder -> Navmesh cache** card can build or clear the SQLite
-navigation-graph cache for the saved load order. In game, open **Pause Menu -> Settings
--> Navmesh Cache** for the same controls and the cache size. Both screens show progress
-and allow a build to be cancelled; cancelling during graph assembly leaves the existing
-cache intact. The cache is stored in NVForever's cache folder, not in the game's `Data`
-folder. [documented: [navmesh design](docs/design/navmesh.md) §1]
-
-The graph is only built for navigation features that need it. Reusing the cache can
-shorten those startup builds; it is not a general frame-rate or FPS improvement.
-[documented: [navmesh design](docs/design/navmesh.md) §1]
 
 Script extenders (xNVSE, JIP LN, JohnnyGuitar and several smaller ones) are built into the
 engine: their script functions run without the plugin `.dll` files, which NVForever never
@@ -154,6 +143,20 @@ GPL-3.0-or-later; see [LICENSE](LICENSE) and [LEGAL.md](LEGAL.md#licence).
 ## Sofia Changes
 
 Custom Linux mod-manager integration, world/combat tweaks, and the **Sofia AI Suite** added in this fork. All settings are live-tweakable and searchable in **Pause Menu → Settings → Gameplay** and saved to `NVForever.ini`.
+
+### Sofia Perf
+## Navmesh cache
+
+The launcher's **Game folder -> Navmesh cache** card can build or clear the SQLite
+navigation-graph cache for the saved load order. In game, open **Pause Menu -> Settings
+-> Navmesh Cache** for the same controls and the cache size. Both screens show progress
+and allow a build to be cancelled; cancelling during graph assembly leaves the existing
+cache intact. The cache is stored in NVForever's cache folder, not in the game's `Data`
+folder. [documented: [navmesh design](docs/design/navmesh.md) §1]
+
+The graph is only built for navigation features that need it. Reusing the cache can
+shorten those startup builds; it is not a general frame-rate or FPS improvement.
+[documented: [navmesh design](docs/design/navmesh.md) §1]
 
 ### Amethyst Mod Manager Support (`--amethyst`)
 - Added native `--amethyst` CLI flag (optionally paired with `--profile "<Name>"`) to auto-detect Amethyst Mod Manager (Flatpak or native Linux), read `games/Fallout New Vegas/paths.json` (`staging_path` & `game_path`), and pick up the active `last_profile` from `amethyst.ini`.
