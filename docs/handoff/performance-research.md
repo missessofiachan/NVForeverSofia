@@ -1,0 +1,189 @@
+# Performance research snapshot
+
+This note preserves the verified repository findings gathered before the next performance
+changes. It distinguishes existing behaviour from proposed work; the cache and diagnostic
+ideas below are not claims of measured improvement.
+
+## What is already in the repository
+
+### Navmesh cache
+
+- [documented: `docs/design/navmesh.md` §1] The SQLite cache stores the assembled navigation
+  graph under NVForever's cache root. Ordinary gameplay does not build that graph; the
+  recorded full-master build took 0.33 seconds, and the cache's cold-versus-warm effect has
+  not been measured on a game install.
+- [documented: `docs/design/navmesh.md` §1] The cache key uses ordered plugin names and
+  file path, size, and modification time; in-memory plugins use a content fingerprint.
+  Replacing a file without changing its path, size, or modification time can reuse stale
+  data.
+- [observed: `crates/fnv-nav/src/cache.rs`] The existing cache uses `postcard` for graph
+  serialization and rebuilds on a miss or invalid payload. The earlier implementation's
+  tests covered cache round-tripping, corruption, and plugin-key invalidation.
+
+### Release profiles and Rapier
+
+- [observed: `Cargo.toml` lines 27–42; `engine/Cargo.toml` lines 56–75] Both workspaces
+  use thin LTO and one codegen unit in `release`, while `release-quick` disables LTO and
+  uses 16 codegen units with incremental compilation. Existing debug information settings
+  were preserved.
+- [observed: `crates/fnv-phys/Cargo.toml`; `vendor/rapier3d/Cargo.toml` features
+  `parallel` and `enhanced-determinism`] Rapier 0.36.1 exposes `parallel` through optional
+  Rayon and enables deterministic math through `enhanced-determinism`. The workspace
+  resolved a single Rayon version in the root and engine lockfiles; prior determinism tests
+  passed at multiple worker counts.
+- [observed: `engine/nvforever/src/body_weapons.rs:273`,
+  `engine/nvforever/src/dlss/win.rs:136`, and
+  `crates/nvf-dlss-files/src/download/mod.rs:280`] The code uses `catch_unwind`, so
+  switching release panics to abort would change existing recovery behaviour. The profile
+  changes therefore leave unwind behaviour at Rust's default.
+- [hypothesis] Thin LTO and Rapier parallelism may improve CPU-bound runtime work, but the
+  size of any FPS gain depends on workload and hardware. No in-game before/after FPS
+  measurement has been made.
+
+## Research for the queued work
+
+### Slow-frame diagnostics
+
+- [observed: `engine/nvforever/src/frame_telemetry/plugin.rs`] `FrameTelemetryPlugin`
+  collects `FrameCount`, `Time<Real>` duration, and optional renderer diagnostics. It is
+  opt-in and writes structured captures through the existing capture pipeline.
+- [observed: `engine/nvforever/src/frame_telemetry/capture.rs`] Capture records are admitted
+  through bounded synchronous channels and a writer thread; normal frame collection does
+  not wait for each record to be written.
+- [observed: `engine/nvforever/src/profile.rs`] Per-span profiling is requested with
+  `NVF_PLAY_TEST_PROFILE` and relies on Bevy tracing spans; its existing hitch line defaults
+  to 100 ms. It is not a standard-release, configurable subsystem timer.
+- [observed: `engine/nvforever/src/stall_watch.rs:43, 95`] The stall watcher notices a
+  10-second gap without a drawn frame. It diagnoses hangs, not ordinary slow frames.
+- [observed: `engine/nvforever/src/frame_pace.rs`] `NVF_PACE_LOG` measures pacing and
+  main-thread time to render hand-off; it does not break down physics, AI, animation, or
+  streaming.
+- [observed: `engine/nvforever/src/log_queue.rs:18–62`] `log_queue::Lines` normally queues
+  output to a writer thread. If the queue exceeds its 4 MiB backlog limit, the pushing
+  thread drains it itself, so this path is not an absolute guarantee against caller-thread
+  I/O under an overloaded logger.
+- [documented: `docs/design/settings-page.md` §0; observed:
+  `crates/nvf-settings-layout/src/lib.rs` Sofia AI Suite section] A new pause-menu setting
+  belongs in the shared settings layout and `docs/settings-reference.md`; the current Sofia
+  settings use `fnv-sim::custom_tweaks` atomics and registered choice lists in
+  `engine/nvforever/src/settings.rs`.
+
+### Physics cooked-mesh cache
+
+- [observed: `crates/fnv-phys/src/convert.rs:158–180`] `LEAF_CACHE` currently stores weak
+  references to source shapes, converted Rapier leaves, and mesh materials. When the last
+  collider releases a leaf, that weak entry no longer avoids recooking. Its current pruning
+  threshold starts at 1,024 entries.
+- [observed: `crates/fnv-phys/src/terrain.rs:45`] Terrain is built as a Rapier triangle
+  mesh with `FIX_INTERNAL_EDGES`; `PreparedTerrain::from_surface` currently receives the
+  cell grid and surface, not source-file metadata.
+- [observed: `engine/nvf-play/src/phys/prepare.rs:330–335, 457–462, 513–518`] The cell
+  preparation path has the LAND record and cell coordinates, and model collision is read
+  through the active `GameData` VFS before `PreparedRef::new` converts the objects.
+- [observed: `crates/fnv-vfs/src/lib.rs:614–658`] The VFS exposes the winning asset source,
+  loose-file path, physical archive path, and read API. Those interfaces can provide
+  container size/mtime metadata without hashing an entire BSA; model path and stable
+  object/cell identifiers still need to be propagated to the physics cache.
+- [observed: `crates/fnv-install/src/lib.rs:183–225`] `EngineHome::user()` exposes the
+  per-user cache root used by other generated caches.
+- [observed: `vendor/rapier3d/Cargo.toml` `serde-serialize` feature] Rapier declares
+  serialization support for its Parry and nalgebra types. A `postcard` round-trip of the
+  cooked `TriMesh` and raycast parity still need to be verified before relying on it.
+
+### Other requested persistent caches
+
+- [observed: `engine/nvforever/src/pipeline_disk_cache.rs:1–95`] Shader/pipeline reuse is
+  already implemented: composed shader data, a driver pipeline cache, and a saved pipeline
+  manifest are retained under the user's cache root. It has validation and bounded-cache
+  behavior; `NVF_PIPELINE_CACHE=0` disables it for comparison.
+- [observed: `engine/nvforever/src/pipeline_prewarm.rs:1–30`] Start/travel loading screens
+  draw loaded meshes without frustum culling until their pipelines are ready, then restore
+  culling before the screen drops. This targets first-use pipeline hitches, not steady-state
+  rendering throughput.
+- [observed: `engine/nvforever/src/pipeline_disk_cache.rs:4–27`] A Novac 22:00 test recorded
+  aggregate pipeline-ready time of 6.3 s in the unmodified comparison, 6.4 s on the first
+  run with the implementation and 1.2 s on its second run with a warm NVIDIA cache. With a
+  cold NVIDIA cache, the corresponding values were 21.7 s, 17.7 s and 1.1 s. The measured
+  loading-screen waits also changed, but these are one recorded scenario's pipeline timings,
+  not a measurement of sustained FPS or a guarantee for another GPU/driver.
+- [observed: `engine/nvforever/src/pipeline_prewarm.rs:18–25`] The same prewarm work drew
+  about 4,800 meshes under the screen and left 43 pipelines requested after it, versus 45
+  without prewarm. The user-facing benefit should therefore be evaluated as reduced
+  first-use hitching/loading wait; any steady-FPS effect remains unmeasured.
+- [hypothesis] For the 4080 Super/Vulkan run, compare cold and warm starts and first
+  traversal after loading, using the existing pipeline-cache and prewarm disable switches
+  for an A/B. GPU captures and frame-time traces can show whether a hitch is pipeline
+  compilation rather than ordinary rendering. Do not add a second warm-up mechanism unless
+  those measurements expose a remaining gap.
+- [observed: `engine/nvforever/src/lodgen.rs:332–359`] The existing generated-LOD key uses
+  stable FNV-1a over generator inputs and cheap plugin metadata (name, size, and
+  modification time), rather than hashing entire plugin files.
+- [observed: `crates/fnv-esm/src/plugin.rs:96–101`] `Plugin` already exposes
+  `cache_identity()` and a separate lazy `fingerprint()` hook. The Parsed ESM cache still
+  needs inspection of `Plugin::load`, node serialization, and downstream raw-byte needs;
+  no conclusion about safe lazy-byte behaviour has been established.
+- [not yet inspected] The full `nvf-assets::PreparedModel` payload and its derived tangent,
+  PBR/BC5, and skinning fields have not yet been checked for `serde` compatibility or
+  stable cache identity. The Prepared-NIF cache design remains open.
+- [not yet researched] HRTF support, the current audio spatialization path, and backend
+  constraints have not been investigated.
+
+### Multithreading and SIMD/AVX2: FPS evaluation plan
+
+The goal is to establish whether these changes improve frame rate on representative
+gameplay, not to assume they will.
+
+1. **Establish the bottleneck.** Use the slow-frame diagnostics and a repeatable scene to
+   capture frame-time distributions, main-thread time, subsystem timings, and GPU time when
+   available. Also capture representative Vulkan frames with a GPU profiler (for example,
+   NVIDIA Nsight Graphics or RenderDoc, where supported) to inspect GPU work and identify
+   expensive passes. Engine GPU counters are useful for ongoing timing, but should not
+   replace a frame capture when they cannot explain the cost. For streaming scenarios,
+   measure asset-read latency/throughput and bytes read, plus process working set, peak
+   memory, paging/page faults, and allocation or memory-bandwidth pressure where tooling
+   permits. Use OS-level I/O and memory profiling to distinguish slow storage from CPU
+   decompression, cache misses, or memory pressure; compare cold and warm runs separately.
+   Record hardware, build profile, resolution, scene, actor count, and settings. If frames
+   are GPU-bound, CPU parallelism or AVX2 may not improve FPS; if CPU-bound, GPU
+   optimization may not help. Storage or memory changes matter only when their timings
+   correlate with frame-time stalls.
+2. **Try parallel work where inputs are independent.** Candidate workloads include LOS
+   batches and read-only tactical candidate scoring. Gather stable inputs on the main thread,
+   compute in parallel, and apply results serially in stable actor/request order. Compare
+   against the serial path at multiple batch sizes; small batches should remain serial to
+   avoid dispatch overhead. Check result parity and determinism at different worker counts.
+3. **Evaluate SIMD only in measured numeric hot loops.** AVX2 is 256-bit SIMD on supported
+   x86 CPUs. First inspect compiler output or benchmark an existing library/kernel; only
+   consider explicit SIMD for dense, regular arithmetic such as batches of distances or
+   geometry calculations. Physics query calls, branches, and memory-bound work may not
+   vectorize well. Verify the supported CPU/build matrix and preserve a safe portable path;
+   do not require AVX2 for the general build without an explicit compatibility decision.
+4. **A/B one change at a time.** Compare release builds on the same saved/reproducible
+   workload, with warm-up and repeated runs. Report median and tail frame times (p95/p99),
+   FPS, main-thread time, CPU/GPU utilization, memory use, and storage activity; use GPU
+   captures to explain changes in render cost. Include low- and high-workload cases so
+   dispatch overhead and scaling are visible. Keep a change only when the improvement is
+   repeatable and exceeds measurement noise without correctness or determinism regressions.
+
+- [hypothesis] Parallel LOS/tactical work is most promising when there are enough independent
+  requests and the main thread is CPU-bound. SIMD/AVX2 has a narrower opportunity and should
+  follow evidence of a vectorizable numeric hotspot. No FPS gain is currently measured or
+  predicted numerically.
+- [not yet verified] Rapier's current `parallel` and `enhanced-determinism` configuration
+  does not establish that its SIMD feature is compatible or enabled. Check the vendored
+  feature definitions, determinism tests, and supported CPUs before proposing that change.
+
+## Measurement and implementation limits
+
+- [observed: `docs/design/navmesh.md` §1 and prior validation] No game Data folder was
+  available for the navmesh cold/warm benchmark. The current release-profile changes also
+  have no measured in-game FPS result.
+- [observed: session state at the time of writing] Phase 1 code and scoped tests/checks
+  were completed earlier; the post-change `build-and-install.sh` release run was still
+  active. The script and the untracked ZIP are unrelated user files and must remain
+  untouched.
+- [in progress at the time of this update] Slow-frame diagnostics have been added, but their
+  final scoped validation is pending. Simulation LOD, AI/LOS parallelism, persistent
+  physics BVH cache, movement-invalidated LOS cache, Prepared-NIF cache, and Parsed ESM
+  cache remain follow-up work. Their performance gains must be measured rather than inferred
+  from the presence of a cache or optimization.
