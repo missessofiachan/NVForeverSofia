@@ -537,6 +537,48 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    const HYBRID_CPU_CHOICES: [(&str, &str); 4] = [
+        ("Auto", "auto"),
+        ("P-Cores", "p-cores"),
+        ("All Cores", "all-cores"),
+        ("Off", "off"),
+    ];
+    static HYBRID_CPU_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if let Some(saved) = stored_at_start(crate::cpu_placement::HYBRID_INI_KEY) {
+        if let Some(i) = HYBRID_CPU_CHOICES.iter().position(|(n, k)| k.eq_ignore_ascii_case(saved.trim()) || n.eq_ignore_ascii_case(saved.trim())) {
+            HYBRID_CPU_INDEX.store(i, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    add_choice_list(
+        app,
+        Setting {
+            key: "hybrid-cpu-mode",
+            group: GROUP_WORLD,
+            label: "Hybrid CPU Mode",
+            note: "P-core / E-core worker pool sizing on hybrid CPUs (restart required).",
+            switches: "--hybrid-cpu-mode",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| HYBRID_CPU_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| HYBRID_CPU_CHOICES[HYBRID_CPU_INDEX.load(std::sync::atomic::Ordering::Relaxed).min(3)].0.to_string(),
+            pick: |_, name| {
+                let i = HYBRID_CPU_CHOICES.iter().position(|(n, k)| n.eq_ignore_ascii_case(name.trim()) || k.eq_ignore_ascii_case(name.trim())).unwrap_or(0);
+                HYBRID_CPU_INDEX.store(i, std::sync::atomic::Ordering::Relaxed);
+                true
+            },
+            save: |_| HYBRID_CPU_CHOICES[HYBRID_CPU_INDEX.load(std::sync::atomic::Ordering::Relaxed).min(3)].1.to_string(),
+            load: |_, name| {
+                let i = HYBRID_CPU_CHOICES.iter().position(|(n, k)| k.eq_ignore_ascii_case(name.trim()) || n.eq_ignore_ascii_case(name.trim())).unwrap_or(0);
+                HYBRID_CPU_INDEX.store(i, std::sync::atomic::Ordering::Relaxed);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
     add_choice_list(
         app,
         Setting {

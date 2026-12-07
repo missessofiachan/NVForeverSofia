@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="EMPTY_MODULE" version="4">
+  <component name="NewModuleRootManager">
+    <content url="file://$MODULE_DIR$">
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-actor/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-actor/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-actor/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-ai/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-ai/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-bsa/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-codemod/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-collide/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-collide/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-combat/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-combat/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-dds/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-dds/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-esm/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-esm/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-esm/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-font/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-game/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-game/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-inflate/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-inflate/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-install/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-nav/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-nif/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-nif/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-nif/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-pbr/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-phys/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-phys/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-phys/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-save/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-script/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-script/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-sim/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-sim/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-spt/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-ui/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-ui/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-ui/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-util/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-util/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-vfs/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-vfs/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-voice/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-voice/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-world/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-world/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnv-world/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/fnvtool/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-dlss-files/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-launcher/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-nat/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-nat/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-relay/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-relay/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-settings-layout/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-signal-server/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-signal-server/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-signal/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/nvf-signal/tests" isTestSource="true" />
+      <excludeFolder url="file://$MODULE_DIR$/target" />
+    </content>
+    <orderEntry type="inheritedJdk" />
+    <orderEntry type="sourceFolder" forTests="false" />
+  </component>
+</module>
