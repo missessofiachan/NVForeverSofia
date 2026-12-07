@@ -147,7 +147,6 @@ impl Game<'_> {
             }
         }
         let placed = self.world.placed;
-        let all_reset = fnv_sim::custom_tweaks::all_cells_reset();
         let dead: Vec<FormId> = placed
             .by_cell
             .get(&cell)
@@ -158,7 +157,7 @@ impl Game<'_> {
                 placed.get(r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE"))
                     && self.is_dead(r)
                     && !self.starts_dead(r)
-                    && (self.respawns(r) || all_reset)
+                    && self.respawns(r)
             })
             .collect();
         for &r in &dead {
