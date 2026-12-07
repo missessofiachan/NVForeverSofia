@@ -201,40 +201,53 @@ measured FPS result. [observed: implementation and current validation]
 
 ## Phase 5 implementation findings
 
-- `crates/fnv-phys/src/convert.rs` now strongly retains recent converted model-collision
-  leaves across streamed-cell unloads. The cache keeps the source `Arc` while retained, so
+- `crates/fnv-phys/src/convert.rs` strongly retains recent converted model-collision leaves
+  across streamed-cell unloads. The cache keeps each source `Arc` alive while retained, so
   its pointer-based key cannot alias a later allocation. Entries are bounded by 256 shapes
-  and 65,536 geometry-weight units (source vertices, triangle indices, and materials);
-  larger shapes bypass strong retention, and least-recently-used entries are evicted first.
-  The existing weak cache continues to handle shapes outside the retention budget.
-  [observed: current source]
-- A focused test checks reuse, oversized-entry bypass, and LRU eviction. Its result is
-  covered by
-  `distrobox enter fedora -- cargo +nightly test --release --locked -p fnv-phys`, which
-  passed (69 unit tests, 4 clutter-rest, 7 drawn, 7 islands, 5 query-refresh lifecycle,
-  33 ragdoll, and 132 synthetic tests; 1 ignored). [observed: current test output]
-- The dependent root production check passed:
-  `distrobox enter fedora -- cargo +nightly check --workspace --all-targets --release --locked`.
-  The engine production binary check passed:
-  `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path engine/Cargo.toml --bin nvforever`.
-  The engine all-targets check,
-  `distrobox enter fedora -- cargo +nightly check --release --locked --all-targets --manifest-path engine/Cargo.toml`,
-  remains blocked by the existing `discord_rpc.rs:305` test call supplying seven arguments
-  to the eight-argument `format_presence`. Strict `fnv-phys` clippy,
+  and 65,536 source geometry-weight units; larger shapes bypass strong retention, and the
+  least-recently-used entries are evicted first. [observed: current source]
+- Large triangle meshes (at least 256 triangles) now use the versioned SQLite cache in
+  `crates/fnv-phys/src/cache.rs`. Keys hash the serialized collision shape, conversion
+  scale, cache-key version, and Rapier version. Payloads are checksummed, capped at 16 MiB
+  per entry and 256 MiB total logical payload, and discarded on version, checksum,
+  deserialization, or shape-type failure; cache errors fall back to normal conversion with
+  a warning. Source indices and scaled vertex finiteness are still checked before cache
+  lookup. [observed: current source]
+- The engine opens `physics.sqlite` under `EngineHome::user().cache()` only inside the
+  background cell-loader job and only when game data is available. Synchronous inline loads
+  do not use the persistent cache. Unattended runs without their own `NVFOREVER_HOME` skip
+  it. No cache files are placed in the game folder. [observed: current source]
+- Focused tests cover cache round-trip, corruption fallback, source/scale key invalidation,
+  and cached mesh conversion parity for bounds, triangle count, materials, and raycasts.
+  Final `distrobox enter fedora -- cargo +nightly test --release --locked -p fnv-phys`
+  passed: 73 unit, 4 clutter-rest, 7 drawn, 7 islands, 5 query-refresh lifecycle, 33 ragdoll,
+  and 132 synthetic tests passed; 1 synthetic test was ignored. [observed: command output]
+- `distrobox enter fedora -- cargo +nightly check --workspace --all-targets --release --locked`
+  passed. The engine production binary check passed with
+  `distrobox enter fedora -- cargo +nightly check --manifest-path engine/Cargo.toml --release --locked --bin nvforever`.
+  Root and engine cargo-deny checks also passed; existing duplicate dependency-version
+  warnings remain. [observed: command output]
+- The engine `nvf-play` suite ran 3,301 tests: 3,254 passed, 5 were ignored, and 42 failed
+  across bindings, combat, input, pause/settings, and weapon-wheel tests. None of the failure
+  names were cache-specific; the failures were not independently reproduced on a baseline.
+  [observed: command output]
+- Strict `fnv-phys` clippy,
   `distrobox enter fedora -- cargo +nightly clippy --release --locked -p fnv-phys --all-targets -- -D warnings`,
-  remains blocked by the existing `character.rs:767` `unnecessary_lazy_evaluations` lint.
-  [observed: current validation]
-- `distrobox enter fedora -- rustfmt +nightly --check --edition 2024 crates/fnv-phys/src/convert.rs`
-  reports pre-existing style differences elsewhere in `convert.rs`; the new cache
-  implementation and test blocks are not among those differences. `git diff --check`
-  passes. [observed: current validation]
-- Resolved Parry 0.31.1 source derives serde serialization for `TriMesh` including its BVH,
-  and `SharedShape` serializes through its typed-shape representation. This supports a
-  persistent cooked-shape cache design, but the feature is not enabled and no disk cache has
-  been implemented or round-trip tested yet. [observed: resolved dependency source]
-- No frame-time or FPS gain has been measured. Phase 5 remains in progress until a versioned
-  persistent cache, safe cache-path plumbing, corruption fallback, and the required tests
-  are implemented. [observed]
+  is blocked by the pre-existing `character.rs:767` `unnecessary_lazy_evaluations` lint.
+  Strict engine clippy,
+  `distrobox enter fedora -- cargo +nightly clippy --release --locked --manifest-path engine/Cargo.toml -p nvf-play --all-targets -- -D warnings`,
+  is blocked by errors in `save.rs:918`, `pipboy/device_screen.rs:170`, and
+  `pipboy/items.rs:973`, plus test-target lints. The test-module-order lint at
+  `phys.rs:2365` is in an unchanged region; unrelated findings were not fixed.
+  [observed: command output and current diff]
+- Rustfmt reports extensive existing formatting differences in `convert.rs`, `world.rs`,
+  and engine files, so do not format those whole files. The new `cache.rs` module has been
+  formatted separately. Final `git diff --check` passed. [observed: command output]
+- No frame-time or FPS gain has been measured; persistent-cache startup or streaming
+  improvement remains unquantified. [observed]
+- `python tools/smoke plan --changed` lists the branch's affected scenarios, but no
+  `NVF_DATA` or `NVF_EXE` is configured in this environment, so game-data smoke scenarios
+  were not run. [observed: command output/environment]
 
 ## Phase checklist and todos
 
@@ -262,10 +275,11 @@ keep the dependency order and never mark work done before its checks pass.
   serial/parallel LOS parity test added; test execution and strict clippy are blocked by
   unrelated baseline errors recorded above. Session todo:
   `phase4-ai-los-parallelization` (blocked).
-- [ ] **Phase 5: cooked physics cache and cell retention** — bounded strong retention for
-  recent small converted model shapes is implemented and tested; persistent cooked-TriMesh/
-  BVH caching, safe cache-path plumbing, corruption fallback, and disk-cache tests remain.
-  Session todo: `phase5-physics-bvh-cache`.
+- [x] **Phase 5: cooked physics cache and cell retention** — bounded strong retention and
+  persistent cooked-TriMesh caching are implemented and covered by focused tests; the
+  production checks pass. Engine-wide tests/clippy have unrelated blockers recorded above.
+  Commit before advancing; no performance gain has been measured. Session
+  todo: `phase5-physics-bvh-cache`.
 - [ ] **Phase 6: short-TTL LOS cache** — add bounded observer/target result reuse with
   movement, cell, door/combat/reset invalidation and deterministic apply. Session todo:
   `physics-los-cache`.

@@ -166,8 +166,12 @@ The feature has focused physics tests, but no in-game FPS gain has been measured
 
 Recent small model-collision conversions are retained in a bounded in-memory cache across
 cell streaming (up to 256 entries and 65,536 geometry-weight units); oversized shapes are
-not retained. A persistent cooked-mesh cache remains in progress, and no FPS gain has been
-measured. [observed: [physics conversion cache](crates/fnv-phys/src/convert.rs), [performance handoff](docs/handoff/performance-progress.md)]
+not retained. Large triangle meshes also use a bounded SQLite cooked-mesh cache under
+NVForever's own cache folder (16 MiB per entry, 256 MiB total payload); it is used only by
+the background cell loader, keyed by source geometry and scale, and invalid or unavailable
+entries fall back to normal conversion. It never writes to the game folder. Neither cache
+has a measured FPS gain yet. [observed: [physics conversion cache](crates/fnv-phys/src/convert.rs),
+[cooked-mesh cache](crates/fnv-phys/src/cache.rs), [performance handoff](docs/handoff/performance-progress.md)]
 
 ### Amethyst Mod Manager Support (`--amethyst`)
 

@@ -77,22 +77,24 @@ instructions, see [performance-progress.md](./performance-progress.md).
   Rapier leaves and now strongly retains recent small model-collision conversions within
   256 entries and 65,536 source geometry-weight units. Oversized shapes and entries evicted
   from that bounded retention are recooked after their last collider unloads.
-- [observed: `crates/fnv-phys/src/terrain.rs:45`] Terrain is built as a Rapier triangle
-  mesh with `FIX_INTERNAL_EDGES`; `PreparedTerrain::from_surface` currently receives the
-  cell grid and surface, not source-file metadata.
-- [observed: `engine/nvf-play/src/phys/prepare.rs:330–335, 457–462, 513–518`] The cell
-  preparation path has the LAND record and cell coordinates, and model collision is read
-  through the active `GameData` VFS before `PreparedRef::new` converts the objects.
-- [observed: `crates/fnv-vfs/src/lib.rs:614–658`] The VFS exposes the winning asset source,
-  loose-file path, physical archive path, and read API. Those interfaces can provide
-  container size/mtime metadata without hashing an entire BSA; model path and stable
-  object/cell identifiers still need to be propagated to the physics cache.
-- [observed: `crates/fnv-install/src/lib.rs:183–225`] `EngineHome::user()` exposes the
-  per-user cache root used by other generated caches.
+- [observed: `crates/fnv-phys/src/cache.rs`, `convert.rs`, and `world.rs`] Large converted
+  triangle meshes now use a versioned SQLite cache with SHA-256 payload checksums, a
+  16 MiB per-entry cap, and a 256 MiB logical-payload cap. Cache keys hash the serialized
+  source collision shape, conversion scale, cache-key version, and Rapier version. This
+  intentionally avoids dependence on VFS file metadata or container paths, at the cost of
+  serializing/hash-walking each eligible source mesh on lookup.
+- [observed: `engine/nvf-play/src/phys.rs` and `phys/prepare.rs`] The cache is opened and
+  used only from the background physics cell-loader job, only when game data is available,
+  and only under `EngineHome::user().cache()`. Synchronous inline loads bypass persistent
+  cache I/O; unattended runs without their own `NVFOREVER_HOME` also bypass it.
+- [observed: `crates/fnv-phys/src/cache.rs` and `convert.rs` tests] Serialization round-trip,
+  corrupted-entry fallback, content/scale key invalidation, cached conversion bounds,
+  triangle/material preservation, and raycast parity are covered by focused tests.
 - [observed: `vendor/rapier3d/Cargo.toml` `serde-serialize` feature; resolved Parry 0.31.1
   source] Parry's `TriMesh` serde representation includes its BVH, and `SharedShape`
-  serializes through a typed-shape representation. A `postcard` round-trip and raycast
-  parity test remain necessary before enabling persistent cooked-shape caching.
+  serializes through a typed-shape representation. No in-game cold/warm timing or FPS gain
+  has been measured, so the real-world benefit and the cache's cold-run overhead remain
+  unknown. [hypothesis]
 
 ### Other requested persistent caches
 
@@ -197,6 +199,7 @@ gameplay, not to assume they will.
   [performance-progress.md](./performance-progress.md). Phase 3 simulation/animation LOD is
   implemented with focused physics tests; its engine checks and in-game performance
   measurement are tracked there. AI/LOS parallelism is present but its new parity test and
-  performance validation remain outstanding. Persistent physics BVH, movement-invalidated
-  LOS, Prepared-NIF, and parsed ESM caches remain follow-up work. Their performance gains
-  must be measured rather than inferred from an optimization.
+  performance validation remain outstanding. Persistent cooked-physics caching is now
+  implemented and tested; movement-invalidated LOS, Prepared-NIF, and parsed ESM caches
+  remain follow-up work. No cache performance gain has been measured, so results must not
+  be inferred from the implementation alone.

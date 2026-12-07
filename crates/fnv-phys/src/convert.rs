@@ -5,11 +5,15 @@
 //! its pose relative to the body. Every leaf becomes one collider on the body.
 //! Conventions: docs/spec-notes/physics.md §2.
 
+use crate::cache::CookedShapeCache;
 use fnv_collide::{Iso, Shape};
 use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::prelude::SharedShape;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
+
+const COOKED_CACHE_KEY_VERSION: u16 = 1;
+const COOKED_CACHE_MIN_TRIANGLES: usize = 256;
 
 /// Why a shape (or part of one) was not converted. Nothing is dropped silently: callers
 /// count these.
@@ -86,13 +90,24 @@ fn finite_pos(v: f32) -> Result<f32, ConvertError> {
 /// `scale`, into rapier leaves. Leaves that fail are returned as errors next to the ones
 /// that converted, so one bad child does not lose the rest of the body.
 pub fn leaves(shape: &Shape, iso: &Iso, scale: f32, out: &mut Vec<Leaf>, errors: &mut Vec<ConvertError>) {
+    leaves_with_cache(shape, iso, scale, out, errors, None);
+}
+
+fn leaves_with_cache(
+    shape: &Shape,
+    iso: &Iso,
+    scale: f32,
+    out: &mut Vec<Leaf>,
+    errors: &mut Vec<ConvertError>,
+    cache: Option<&CookedShapeCache>,
+) {
     if let Shape::Compound { children } = shape {
         for (child_iso, child) in children {
-            leaves(child, &iso.compose(child_iso), scale, out, errors);
+            leaves_with_cache(child, &iso.compose(child_iso), scale, out, errors, cache);
         }
         return;
     }
-    match pose(iso, scale).and_then(|p| leaf_shape(shape, scale).map(|(s, m)| (p, s, m))) {
+    match pose(iso, scale).and_then(|p| leaf_shape(shape, scale, cache).map(|(s, m)| (p, s, m))) {
         Ok((pose, shape, materials)) => out.push(Leaf { pose, shape, materials }),
         Err(e) => errors.push(e),
     }
@@ -286,6 +301,16 @@ pub fn shared_leaves(
     out: &mut Vec<Leaf>,
     errors: &mut Vec<ConvertError>,
 ) {
+    shared_leaves_with_cache(shape, scale, out, errors, None);
+}
+
+pub fn shared_leaves_with_cache(
+    shape: &Arc<Shape>,
+    scale: f32,
+    out: &mut Vec<Leaf>,
+    errors: &mut Vec<ConvertError>,
+    cooked_cache: Option<&CookedShapeCache>,
+) {
     let key = (Arc::as_ptr(shape) as usize, scale.to_bits());
     let found = LEAF_CACHE
         .lock()
@@ -293,7 +318,7 @@ pub fn shared_leaves(
         .and_then(|mut cache| cache.as_mut()?.get(key, shape));
     let (made, failed) = found.unwrap_or_else(|| {
         let (mut l, mut e) = (Vec::new(), Vec::new());
-        leaves(shape, &Iso::IDENTITY, scale, &mut l, &mut e);
+        leaves_with_cache(shape, &Iso::IDENTITY, scale, &mut l, &mut e, cooked_cache);
         if let Ok(mut cache) = LEAF_CACHE.lock() {
             let cache = cache.get_or_insert_with(|| {
                 LeafCache::new(LEAF_CACHE_RETAINED_ENTRIES, LEAF_CACHE_RETAINED_WEIGHT)
@@ -324,7 +349,11 @@ pub fn shared_leaves(
     errors.extend(failed);
 }
 
-fn leaf_shape(shape: &Shape, s: f32) -> Result<(SharedShape, Arc<[u32]>), ConvertError> {
+fn leaf_shape(
+    shape: &Shape,
+    s: f32,
+    cache: Option<&CookedShapeCache>,
+) -> Result<(SharedShape, Arc<[u32]>), ConvertError> {
     let s = finite_pos(s)?;
     let p = |p: &[f32; 3]| -> Result<Vector, ConvertError> {
         let v = vec3(*p) * s;
@@ -346,21 +375,79 @@ fn leaf_shape(shape: &Shape, s: f32) -> Result<(SharedShape, Arc<[u32]>), Conver
             // Large faces keep their whole face in contact (`crate::hull`).
             (crate::hull::convex_hull(&pts).ok_or(ConvertError::DegenerateHull(pts.len()))?, Arc::default())
         }
-        Shape::TriMesh { vertices, triangles, materials } => {
-            let verts = vertices.iter().map(p).collect::<Result<Vec<_>, _>>()?;
-            if triangles.iter().flatten().any(|&i| i as usize >= verts.len()) {
+        Shape::TriMesh {
+            vertices,
+            triangles,
+            materials,
+        } => {
+            if triangles
+                .iter()
+                .flatten()
+                .any(|&i| i as usize >= vertices.len())
+            {
                 return Err(ConvertError::BadIndex);
             }
-            let mesh = SharedShape::trimesh(verts, triangles.clone()).map_err(|e| ConvertError::BadTriMesh(e.to_string()))?;
+            for vertex in vertices {
+                p(vertex)?;
+            }
+            let key = match (cache, triangles.len() >= COOKED_CACHE_MIN_TRIANGLES) {
+                (Some(_), true) => match cooked_cache_key(shape, s) {
+                    Ok(key) => Some(key),
+                    Err(error) => {
+                        tracing::warn!(
+                            "physics cooked-shape cache key failed ({error}); rebuilding"
+                        );
+                        None
+                    }
+                },
+                _ => None,
+            };
+            let cached = match (cache, key) {
+                (Some(cache), Some(key)) => match cache.load(&key) {
+                    Ok(shape) => shape,
+                    Err(error) => {
+                        tracing::warn!(
+                            "physics cooked-shape cache read failed ({error}); rebuilding"
+                        );
+                        None
+                    }
+                },
+                _ => None,
+            };
+            let mesh = if let Some(mesh) = cached {
+                mesh
+            } else {
+                let verts = vertices.iter().map(p).collect::<Result<Vec<_>, _>>()?;
+                let mesh = SharedShape::trimesh(verts, triangles.clone())
+                    .map_err(|e| ConvertError::BadTriMesh(e.to_string()))?;
+                if let (Some(cache), Some(key)) = (cache, key) {
+                    if let Err(error) = cache.store(&key, &mesh) {
+                        tracing::warn!("physics cooked-shape cache write failed ({error})");
+                    }
+                }
+                mesh
+            };
             (mesh, materials.as_slice().into())
         }
         Shape::Compound { .. } => unreachable!("compounds are flattened by `leaves`"),
     })
 }
 
+fn cooked_cache_key(shape: &Shape, scale: f32) -> Result<[u8; 32], String> {
+    let input = postcard::to_allocvec(&(
+        COOKED_CACHE_KEY_VERSION,
+        rapier3d::VERSION,
+        scale.to_bits(),
+        shape,
+    ))
+    .map_err(|e| e.to_string())?;
+    Ok(fnv_util::sha256::digest(&input))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rapier3d::parry::query::Ray;
 
     fn rz(a: f32) -> [f32; 9] {
         let (s, c) = a.sin_cos();
@@ -425,6 +512,62 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(&*out[0].materials, &[7]);
         assert_eq!(errs, vec![ConvertError::BadIndex]);
+    }
+
+    #[test]
+    fn cooked_shape_key_tracks_source_geometry_and_scale() {
+        let shape = Shape::TriMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            materials: vec![7],
+        };
+        let key = cooked_cache_key(&shape, 1.0).unwrap();
+        let scaled = cooked_cache_key(&shape, 2.0).unwrap();
+        let changed = Shape::TriMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            materials: vec![7],
+        };
+        assert_ne!(key, scaled);
+        assert_ne!(key, cooked_cache_key(&changed, 1.0).unwrap());
+    }
+
+    #[test]
+    fn cooked_cache_hit_preserves_triangle_mesh_conversion() {
+        let mut vertices = Vec::with_capacity(COOKED_CACHE_MIN_TRIANGLES * 3);
+        let mut triangles = Vec::with_capacity(COOKED_CACHE_MIN_TRIANGLES);
+        for i in 0..COOKED_CACHE_MIN_TRIANGLES {
+            let x = i as f32 * 2.0;
+            let base = vertices.len() as u32;
+            vertices.extend([[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x, 1.0, 0.0]]);
+            triangles.push([base, base + 1, base + 2]);
+        }
+        let source = Shape::TriMesh {
+            vertices,
+            triangles,
+            materials: vec![11; COOKED_CACHE_MIN_TRIANGLES],
+        };
+        let key = cooked_cache_key(&source, 1.0).unwrap();
+        let cache = CookedShapeCache::open(std::path::Path::new(":memory:")).unwrap();
+        let (original, materials) = leaf_shape(&source, 1.0, None).unwrap();
+        assert!(cache.store(&key, &original).unwrap());
+
+        let (loaded, loaded_materials) = leaf_shape(&source, 1.0, Some(&cache)).unwrap();
+        assert_eq!(loaded.compute_local_aabb(), original.compute_local_aabb());
+        assert_eq!(
+            loaded.as_trimesh().unwrap().num_triangles(),
+            COOKED_CACHE_MIN_TRIANGLES
+        );
+        assert_eq!(loaded_materials, materials);
+        let ray = Ray::new(Vector::new(0.25, 0.25, 1.0), Vector::new(0.0, 0.0, -1.0));
+        let original_hit = original
+            .cast_ray_and_get_normal(&Pose::identity(), &ray, 10.0, true)
+            .unwrap();
+        let loaded_hit = loaded
+            .cast_ray_and_get_normal(&Pose::identity(), &ray, 10.0, true)
+            .unwrap();
+        assert_eq!(loaded_hit.time_of_impact, original_hit.time_of_impact);
+        assert_eq!(loaded_hit.normal, original_hit.normal);
     }
 
     #[test]

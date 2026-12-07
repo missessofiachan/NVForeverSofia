@@ -1113,19 +1113,30 @@ impl PhysState {
     }
 
     fn source(&self, ctx: &LoadCtx) -> Source {
-        Source { d: *ctx.d, data: ctx.data.cloned(), models: self.models.clone(), params: self.world.params }
+        Source {
+            d: *ctx.d,
+            data: ctx.data.cloned(),
+            models: self.models.clone(),
+            params: self.world.params,
+            cooked_shapes: None,
+        }
     }
 
     /// The work of preparing `cell`, to run on any thread.
-    fn work(&self, ctx: &LoadCtx, cell: PhysCell) -> loader::Work {
+    fn work(&self, ctx: &LoadCtx, cell: PhysCell, use_cooked_cache: bool) -> loader::Work {
         let job = with_poses(self.job(ctx.d, cell), ctx.sim);
         #[cfg(test)]
         if let Some(fake) = self.fake {
             let job = Job { models: self.fake_models(), ..job };
             return Box::new(move || fake(&job));
         }
-        let src = self.source(ctx);
-        Box::new(move || prepare::cell(&src, &job))
+        let mut src = self.source(ctx);
+        Box::new(move || {
+            if use_cooked_cache && src.data.is_some() {
+                src.cooked_shapes = prepare::cooked_shape_cache();
+            }
+            prepare::cell(&src, &job)
+        })
     }
 
     /// Load one cell now, on this thread: terrain, then its references' collision by
@@ -1135,7 +1146,7 @@ impl PhysState {
             return;
         }
         self.loader.cancel(cell);
-        let p = self.work(ctx, cell)();
+        let p = self.work(ctx, cell, false)();
         self.insert(ctx, p);
     }
 
@@ -2089,7 +2100,7 @@ impl PhysState {
         let own = self.cell_at(feet);
         for c in plan.load {
             if c != own {
-                let work = self.work(ctx, c);
+                let work = self.work(ctx, c, true);
                 if !self.loader.request(c, work) {
                     self.load(ctx, c);
                 }

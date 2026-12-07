@@ -9,7 +9,8 @@
 //! ([`PreparedRef`], [`PreparedTerrain`], e.g. on a loader thread) and inserted later;
 //! the order of insertion is what counts.
 
-use crate::convert::{self, arr3, vec3, ConvertError, Leaf};
+use crate::cache::CookedShapeCache;
+use crate::convert::{self, ConvertError, Leaf, arr3, vec3};
 use fnv_collide::{CollisionObject, Iso, Motion, Shape};
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
@@ -290,12 +291,33 @@ impl PreparedRef {
     /// Convert `objects` placed by `pose` for a world with `params` (see
     /// [`PhysWorld::add_ref`]). Objects without convertible leaves are left out.
     pub fn new(params: &PhysParams, pose: &RefPose, objects: &[CollisionObject]) -> PreparedRef {
-        PreparedRef::build(1.0 / params.units_per_metre, pose, objects)
+        PreparedRef::build(1.0 / params.units_per_metre, pose, objects, None)
+    }
+
+    /// Convert with a persistent cooked-shape cache. Cache I/O runs on the caller's
+    /// preparation thread; cache failures fall back to ordinary conversion.
+    pub fn new_with_cache(
+        params: &PhysParams,
+        pose: &RefPose,
+        objects: &[CollisionObject],
+        cache: &CookedShapeCache,
+    ) -> PreparedRef {
+        PreparedRef::build(1.0 / params.units_per_metre, pose, objects, Some(cache))
     }
 
     /// With `k` metres per game unit.
-    fn build(k: f32, pose: &RefPose, objects: &[CollisionObject]) -> PreparedRef {
-        let mut out = PreparedRef { form_id: pose.form_id, objects: Vec::new(), errors: Vec::new(), asleep: false };
+    fn build(
+        k: f32,
+        pose: &RefPose,
+        objects: &[CollisionObject],
+        cache: Option<&CookedShapeCache>,
+    ) -> PreparedRef {
+        let mut out = PreparedRef {
+            form_id: pose.form_id,
+            objects: Vec::new(),
+            errors: Vec::new(),
+            asleep: false,
+        };
         let ref_rot = match convert::rotation(&pose.rotation) {
             Ok(r) => r,
             Err(e) => {
@@ -319,7 +341,13 @@ impl PreparedRef {
                 }
             };
             let mut leaves = Vec::new();
-            convert::shared_leaves(&o.shape, pose.scale * k, &mut leaves, &mut out.errors);
+            convert::shared_leaves_with_cache(
+                &o.shape,
+                pose.scale * k,
+                &mut leaves,
+                &mut out.errors,
+                cache,
+            );
             if leaves.is_empty() {
                 continue;
             }
@@ -651,7 +679,7 @@ impl PhysWorld {
     /// earlier add of the same reference's bodies; its placed water
     /// ([`PhysWorld::add_placed_water`]) is kept, so the two can be added in either order.
     pub fn add_ref(&mut self, pose: &RefPose, objects: &[CollisionObject]) -> AddReport {
-        self.insert_ref(PreparedRef::build(self.k, pose, objects))
+        self.insert_ref(PreparedRef::build(self.k, pose, objects, None))
     }
 
     /// Add a reference's collision converted by [`PreparedRef::new`]: the same bodies,

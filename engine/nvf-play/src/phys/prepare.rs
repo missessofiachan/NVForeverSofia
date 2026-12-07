@@ -109,6 +109,35 @@ impl ModelCache {
     }
 }
 
+pub(super) fn cooked_shape_cache() -> Option<Arc<fnv_phys::cache::CookedShapeCache>> {
+    static CACHE: OnceLock<Option<Arc<fnv_phys::cache::CookedShapeCache>>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let unattended = std::env::vars_os().any(|(key, _)| key.to_str().is_some_and(crate::test_aid::drives_run));
+            let explicit_home = std::env::var_os(fnv_install::HOME_ENV).is_some_and(|home| !home.is_empty());
+            if unattended && !explicit_home {
+                bevy::log::info!("physics cooked-shape cache: disabled for an unattended run without its own home");
+                return None;
+            }
+            let Some(home) = fnv_install::EngineHome::user() else {
+                bevy::log::info!("physics cooked-shape cache disabled: no NVForever home");
+                return None;
+            };
+            let path = home.cache().join("physics.sqlite");
+            match fnv_phys::cache::CookedShapeCache::open(&path) {
+                Ok(cache) => {
+                    bevy::log::info!("physics cooked-shape cache: {}", path.display());
+                    Some(Arc::new(cache))
+                }
+                Err(error) => {
+                    bevy::log::warn!("physics cooked-shape cache unavailable ({}): {error}", path.display());
+                    None
+                }
+            }
+        })
+        .clone()
+}
+
 /// Collision objects read from the archives through the shared cache.
 struct Models<'a> {
     data: &'a GameData,
@@ -185,6 +214,7 @@ pub struct Source {
     pub data: Option<GameData>,
     pub models: Arc<ModelCache>,
     pub params: PhysParams,
+    pub cooked_shapes: Option<Arc<fnv_phys::cache::CookedShapeCache>>,
 }
 
 /// One cell to prepare.
@@ -513,7 +543,11 @@ fn reference_unguarded(src: &Source, pl: &Placement, model: Option<&str>, times:
     // Clutter starts asleep (physics.md §4.3.1).
     let prepared = (!rc.objects.is_empty()).then(|| {
         let t = Instant::now();
-        let p = PreparedRef::new(&src.params, &RefPose::from_placement(pl), &rc.objects).asleep();
+        let p = match &src.cooked_shapes {
+            Some(cache) => PreparedRef::new_with_cache(&src.params, &RefPose::from_placement(pl), &rc.objects, cache),
+            None => PreparedRef::new(&src.params, &RefPose::from_placement(pl), &rc.objects),
+        }
+        .asleep();
         times.shapes += ms_since(t);
         p
     });
