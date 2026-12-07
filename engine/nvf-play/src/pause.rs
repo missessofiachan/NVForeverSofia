@@ -603,6 +603,22 @@ pub struct ReportEntry {
     pub asked: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavmeshCacheAction {
+    Build,
+    Clear,
+    Cancel,
+}
+
+#[derive(Resource, Default, Debug)]
+pub struct NavmeshCacheUi {
+    pub request: Option<NavmeshCacheAction>,
+    pub status: String,
+    pub size_bytes: u64,
+    pub busy: bool,
+    pub cancellable: bool,
+}
+
 /// The report entry's words [design: NVForever's own].
 const REPORT_LABEL: &str = "Report a Bug";
 
@@ -875,6 +891,7 @@ struct PauseRoot;
 enum PauseButton {
     /// An entry of the column at the right (its index).
     Column(usize),
+    NavCacheAction(NavmeshCacheAction),
     /// A line of the settings page's rail: Search, Changed or a tab.
     Rail(RailItem),
     /// The search's line over its results: a click puts the keys in its text.
@@ -1537,6 +1554,9 @@ pub struct PauseView {
     scope: SettingsScope,
     /// Where the settings page's keys are: the rows or the rail.
     focus: SettingsFocus,
+    /// The cache-management page is separate from persisted settings.
+    cache_panel: bool,
+    cache_selected: usize,
     /// The colours' sliders shown when last looked (the log says when that changes).
     colours_shown: Option<[bool; 2]>,
     /// The scroll bar's marker is being dragged.
@@ -1699,6 +1719,12 @@ struct Drawn {
     /// The words a row's note gives now in place of its own (`crate::settings::set_note_now`).
     notes: Vec<Option<String>>,
     status: String,
+    cache_panel: bool,
+    cache_selected: usize,
+    cache_status: String,
+    cache_size_bytes: u64,
+    cache_busy: bool,
+    cache_cancellable: bool,
     /// The column's labels and whether each can be taken.
     column: Vec<(std::borrow::Cow<'static, str>, bool)>,
     /// Under the main menu (its entries make the column; no pause screen).
@@ -1995,6 +2021,7 @@ impl Plugin for PausePlugin {
             .init_resource::<FormOver>()
             .init_resource::<FormTextInput>()
             .init_resource::<ReportEntry>()
+            .init_resource::<NavmeshCacheUi>()
             .init_resource::<ModsEntry>()
             .init_resource::<crate::tiles::mods::ModsPage>()
             .add_message::<MainMenuRequest>()
@@ -2366,6 +2393,10 @@ struct KeepLine;
 fn settings_page(root: &mut ChildSpawnerCommands, d: &Drawn, look: &PauseLook, list: &[Setting], selected: Option<RowId>, lb: ListBox, glyphs: &crate::pad::PadGlyphs) {
     let f = &look.faces;
     rail_column(root, f, d, glyphs);
+    if d.cache_panel {
+        nav_cache_page(root, d, f, lb);
+        return;
+    }
     let top = OPTIONS_TOP;
     let left = lb.left;
     let entries = &d.entries;
@@ -2446,6 +2477,35 @@ fn settings_page(root: &mut ChildSpawnerCommands, d: &Drawn, look: &PauseLook, l
             .with_children(|r| sm_text(r, &f.entry, name, (LIST_WIDTH - nw) / 2.0 - LINE, crate::start_menu::base_in(&f.entry, DROP_ITEM), color(shade)));
         }
     });
+}
+
+fn nav_cache_page(root: &mut ChildSpawnerCommands, d: &Drawn, f: &Faces, lb: ListBox) {
+    let title_y = OPTIONS_TOP + 2.0 * OPTION_ROW;
+    root.spawn(from_middle(lb.left, title_y, lb.width, OPTION_ROW))
+        .with_children(|text| sm_text(text, &f.title, "Navmesh cache", 10.0, BASE, color(Shade::Bright)));
+    let size = d.cache_size_bytes as f64 / 1_000_000.0;
+    root.spawn(from_middle(lb.left, title_y + 2.0 * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
+        sm_text(text, &f.entry, &format!("Cache files on disk: {size:.1} MB"), 10.0, BASE, color(Shade::Bright));
+    });
+    root.spawn(from_middle(lb.left, title_y + 3.0 * OPTION_ROW, lb.width, OPTION_ROW)).with_children(|text| {
+        sm_text(text, &f.entry, &d.cache_status, 10.0, BASE, color(Shade::Bright));
+    });
+    let actions: Vec<(NavmeshCacheAction, &str)> = if d.cache_busy {
+        if d.cache_cancellable {
+            vec![(NavmeshCacheAction::Cancel, "Cancel build")]
+        } else {
+            Vec::new()
+        }
+    } else {
+        vec![(NavmeshCacheAction::Build, "Build Navmesh Cache"), (NavmeshCacheAction::Clear, "Clear Navmesh Cache")]
+    };
+    let width = (lb.width - 32.0).clamp(180.0, 360.0);
+    let left = lb.left + (lb.width - width) / 2.0;
+    for (i, (action, label)) in actions.into_iter().enumerate() {
+        let y = title_y + 5.0 * OPTION_ROW + i as f32 * OPTION_ROW;
+        root.spawn((Button, PauseButton::NavCacheAction(action), boxed(from_middle(left, y, width, OPTION_ROW), i == d.cache_selected)))
+            .with_children(|text| sm_text(text, &f.entry, label, 10.0, BASE, color(Shade::Bright)));
+    }
 }
 
 
@@ -2806,7 +2866,7 @@ fn rail_column(root: &mut ChildSpawnerCommands, f: &Faces, d: &Drawn, glyphs: &c
         // The line shown and the line under the pointer bright; the keys' line boxed
         // filled, the pointer's boxed unfilled [design: #1953].
         let hovered = d.rail_hover == Some(*item);
-        let shade = if RailItem::of(d.scope) == *item || hovered { Shade::Bright } else { Shade::Dim };
+        let shade = if RailItem::of(d.scope) == *item || (d.cache_panel && *item == RailItem::NavmeshCache) || hovered { Shade::Bright } else { Shade::Dim };
         let look = if d.focus == SettingsFocus::Rail(*item) {
             BoxLook::Filled
         } else if hovered {
@@ -3739,6 +3799,8 @@ fn open_search(view: &mut PauseView, selected: Option<RowId>) {
 /// owner's request 2026-11-09]. A remembered row no longer listed gives way to the tab's
 /// first row (`crate::settings_view::normalize`).
 fn open_settings(page: &mut Page, view: &mut PauseView, kept: Option<&'static str>) {
+    view.cache_panel = false;
+    view.cache_selected = 0;
     let (scope, selected, scroll) = view.last.unwrap_or((kept.map_or_else(SettingsScope::default, SettingsScope::Tab), None, 0));
     show_scope(page, view, scope);
     view.scroll = scroll;
@@ -4123,7 +4185,7 @@ fn choose(
     paused: Res<Paused>,
     mut page: ResMut<Page>,
     mut view: ResMut<PauseView>,
-    settings: Res<Settings>,
+    settings: (Res<Settings>, ResMut<NavmeshCacheUi>),
     buttons: Query<(&PointerState, &PauseButton), Changed<PointerState>>,
     resume: Res<crate::graphics_resume::GraphicsResume>,
     mut exit: MessageWriter<AppExit>,
@@ -4165,6 +4227,7 @@ fn choose(
         fos_import::Inputs,
     ),
 ) {
+    let (settings, mut cache_ui) = settings;
     let keys = keys.snapshot();
     use crate::bindings::{Bindings, Input, InputDevice};
     let console_entry = tweaks.as_ref().is_some_and(|t| t.help_is_console);
@@ -5084,6 +5147,43 @@ fn choose(
             }
         }
         Page::Settings { selected } => {
+            if view.cache_panel {
+                match clicked {
+                    Some(PauseButton::NavCacheAction(action)) => {
+                        cache_ui.request = Some(action);
+                        sounds.write(UiSound { menu: UiMenu::Settings, event: UiEvent::Picked });
+                        return;
+                    }
+                    Some(PauseButton::Rail(RailItem::NavmeshCache)) => return,
+                    Some(PauseButton::Rail(_)) | Some(PauseButton::Back) | Some(PauseButton::Defaults) => view.cache_panel = false,
+                    Some(_) => return,
+                    None => {
+                        if pressed.any([KeyCode::Escape, KeyCode::Backspace]) || act("back") {
+                            view.cache_panel = false;
+                            return;
+                        } else if pressed.any([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) || act("pick") {
+                            let action = if cache_ui.busy {
+                                cache_ui.cancellable.then_some(NavmeshCacheAction::Cancel)
+                            } else {
+                                Some(if view.cache_selected == 0 { NavmeshCacheAction::Build } else { NavmeshCacheAction::Clear })
+                            };
+                            if let Some(action) = action {
+                                cache_ui.request = Some(action);
+                                sounds.write(UiSound { menu: UiMenu::Settings, event: UiEvent::Picked });
+                            }
+                            return;
+                        } else if pressed.any([KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft, KeyCode::ArrowRight]) || act("up") || act("down") {
+                            if !cache_ui.busy {
+                                view.cache_selected = 1 - view.cache_selected.min(1);
+                            }
+                            sounds.write(UiSound { menu: UiMenu::Settings, event: UiEvent::Focus });
+                            return;
+                        } else {
+                            return;
+                        }
+                    }
+                }
+            }
             let tabs = layout.tab_names();
             // The tab `step` from what is listed, round the ends (from a search or the
             // Changed list: the first or the last).
@@ -5274,6 +5374,11 @@ fn choose(
             } }
             match rail_take {
                 Some(RailItem::Tab(t)) => to_scope = Some(SettingsScope::Tab(t)),
+                Some(RailItem::NavmeshCache) => {
+                    view.cache_panel = true;
+                    view.cache_selected = 0;
+                    sounds.write(UiSound { menu: UiMenu::Settings, event: UiEvent::Picked });
+                }
                 Some(RailItem::Search) => {
                     open_search(&mut view, sel);
                     sel = None;
@@ -5933,6 +6038,7 @@ fn drawn_now(world: &mut World) -> Drawn {
     // rows or a mod's page).
     let report_shown = main.is_none() && matches!(page, Page::Main | Page::Settings { .. }) && world.get_resource::<ReportEntry>().is_some_and(|r| r.shown);
     let view = world.resource::<PauseView>();
+    let cache_ui = world.get_resource::<NavmeshCacheUi>();
     let thumb = world.resource::<LoadList>().thumb.as_ref().map(|(i, h)| (*i, h.is_some()));
     Drawn {
         page,
@@ -5948,6 +6054,12 @@ fn drawn_now(world: &mut World) -> Drawn {
         disabled,
         notes,
         status: world.resource::<PauseStatus>().line.clone(),
+        cache_panel: view.cache_panel,
+        cache_selected: view.cache_selected,
+        cache_status: cache_ui.map_or_else(String::new, |ui| ui.status.clone()),
+        cache_size_bytes: cache_ui.map_or(0, |ui| ui.size_bytes),
+        cache_busy: cache_ui.is_some_and(|ui| ui.busy),
+        cache_cancellable: cache_ui.is_some_and(|ui| ui.cancellable),
         under_main: main.is_some(),
         mod_window: page == Page::Mods && world.get_resource::<crate::tiles::mods::ModsPage>().is_some_and(|m| m.mcm_open),
         column: main.unwrap_or_else(|| {
@@ -6211,6 +6323,8 @@ fn close(mut commands: Commands, mut paused: ResMut<Paused>, mut page: ResMut<Pa
     listening.0 = None;
     view.scope = SettingsScope::default();
     view.focus = SettingsFocus::Rows;
+    view.cache_panel = false;
+    view.cache_selected = 0;
     view.colours_shown = None;
     *list = LoadList::default();
     view.drawn = None;

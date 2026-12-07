@@ -319,6 +319,7 @@ pub enum RailItem {
     Search,
     Changed,
     Tab(&'static str),
+    NavmeshCache,
     Defaults,
     Back,
 }
@@ -330,6 +331,7 @@ impl RailItem {
             RailItem::Search => SEARCH,
             RailItem::Changed => CHANGED,
             RailItem::Tab(t) => t,
+            RailItem::NavmeshCache => "Navmesh Cache",
             RailItem::Defaults => "Defaults",
             RailItem::Back => "Back",
         }
@@ -359,6 +361,7 @@ pub enum SettingsFocus {
 pub fn rail(layout: &ResolvedLayout) -> Vec<RailItem> {
     let mut out = vec![RailItem::Search, RailItem::Changed];
     out.extend(layout.tab_names().into_iter().map(RailItem::Tab));
+    out.push(RailItem::NavmeshCache);
     out.extend([RailItem::Defaults, RailItem::Back]);
     out
 }

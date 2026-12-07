@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -183,6 +183,23 @@ struct NewestSave {
     name: String,
     detail: String,
     shot: Option<Arc<[u8]>>,
+}
+
+struct NavCacheTask {
+    rx: Receiver<NavCacheEvent>,
+    cancel: Option<Arc<AtomicBool>>,
+    started: std::time::Instant,
+}
+
+enum NavCacheEvent {
+    Progress(String),
+    Finished(Result<NavCacheOutcome, String>),
+}
+
+enum NavCacheOutcome {
+    Built { skipped: usize },
+    Cleared,
+    Cancelled,
 }
 
 pub struct App {
@@ -363,6 +380,8 @@ pub struct App {
     /// ([`launch::find_game`]).
     exe_in_game_folder: bool,
     child: Option<Child>,
+    nav_cache_task: Option<NavCacheTask>,
+    nav_cache_message: Option<(String, bool)>,
     // The Benchmark page (#5085, src/bench.rs).
     /// A press of Run while its runs go; `None` when no benchmark runs.
     bench: Option<BenchPress>,
@@ -659,6 +678,8 @@ impl App {
             exe: None,
             exe_in_game_folder: false,
             child: None,
+            nav_cache_task: None,
+            nav_cache_message: None,
             bench: None,
             bench_mine: false,
             bench_preset: crate::bench::Preset::Vanilla,
@@ -1365,6 +1386,7 @@ impl eframe::App for App {
         self.poll_ffx();
         let running = self.running();
         self.poll_update(ctx, running);
+        self.poll_nav_cache(ctx);
         if self.upd.refuses_close() && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.message = Some(("Installing the update: the launcher closes by itself when it is done.".into(), false));
@@ -6177,6 +6199,7 @@ impl App {
                 Err(_) => {}
             }
         });
+        self.nav_cache_page(ui);
         ui.add_space(12.0);
         ui.label(RichText::new("PROGRAM").small().strong().color(theme::GOLD_TEXT));
         card(ui, |ui| {
@@ -6231,6 +6254,192 @@ impl App {
         }
     }
 
+    fn nav_cache_plugins(&mut self) -> Result<Vec<String>, String> {
+        if self.mods.is_none() {
+            let home = self.home.as_ref().ok_or("no NVForever home folder")?;
+            let list = match std::fs::read_to_string(home.plugins_file()) {
+                Ok(text) => plugins::PluginList::parse(&text),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => plugins::PluginList::default(),
+                Err(error) => return Err(format!("{}: {error}", home.plugins_file().display())),
+            };
+            self.mods = Some(list);
+        }
+        let mut names: Vec<String> = self
+            .mods
+            .as_ref()
+            .into_iter()
+            .flat_map(|list| list.entries.iter())
+            .filter(|entry| entry.active && !entry.name.eq_ignore_ascii_case("FalloutNV.esm"))
+            .map(|entry| entry.name.clone())
+            .collect();
+        names.insert(0, "FalloutNV.esm".into());
+        Ok(names)
+    }
+
+    fn start_nav_cache_build(&mut self, ctx: &egui::Context) {
+        if self.nav_cache_task.is_some() {
+            return;
+        }
+        if self.page_unsaved() {
+            self.nav_cache_message = Some(("Save or apply the Mods page changes before building the cache.".into(), true));
+            return;
+        }
+        let Some(game) = self.game() else {
+            self.nav_cache_message = Some(("Set and save a valid Fallout: New Vegas folder first.".into(), true));
+            return;
+        };
+        let Some(home) = self.home.clone() else {
+            self.nav_cache_message = Some(("No NVForever home folder is available.".into(), true));
+            return;
+        };
+        let names = match self.nav_cache_plugins() {
+            Ok(names) => names,
+            Err(error) => {
+                self.nav_cache_message = Some((error, true));
+                return;
+            }
+        };
+        let cache = home.cache().join("navmesh.sqlite");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = channel();
+        let worker_tx = tx.clone();
+        let worker_cancel = cancel.clone();
+        let repaint = ctx.clone();
+        let worker = std::thread::Builder::new().name("nvforever-nav-cache".into()).spawn(move || {
+            let result = run_nav_cache_build(game, home, names, cache, worker_cancel, worker_tx);
+            let _ = tx.send(NavCacheEvent::Finished(result));
+            repaint.request_repaint();
+        });
+        match worker {
+            Ok(_) => {
+                self.nav_cache_task = Some(NavCacheTask { rx, cancel: Some(cancel), started: std::time::Instant::now() });
+                self.nav_cache_message = Some(("Starting navmesh cache build…".into(), false));
+            }
+            Err(error) => self.nav_cache_message = Some((format!("Could not start navmesh cache build: {error}"), true)),
+        }
+    }
+
+    fn start_nav_cache_clear(&mut self, ctx: &egui::Context) {
+        if self.nav_cache_task.is_some() {
+            return;
+        }
+        let Some(home) = self.home.clone() else {
+            self.nav_cache_message = Some(("No NVForever home folder is available.".into(), true));
+            return;
+        };
+        let cache = home.cache().join("navmesh.sqlite");
+        let (tx, rx) = channel();
+        let repaint = ctx.clone();
+        let worker = std::thread::Builder::new().name("nvforever-nav-cache-clear".into()).spawn(move || {
+            let result = fnv_nav::cache::clear(&cache).map(|()| NavCacheOutcome::Cleared);
+            let _ = tx.send(NavCacheEvent::Finished(result));
+            repaint.request_repaint();
+        });
+        match worker {
+            Ok(_) => {
+                self.nav_cache_task = Some(NavCacheTask { rx, cancel: None, started: std::time::Instant::now() });
+                self.nav_cache_message = Some(("Clearing navmesh cache…".into(), false));
+            }
+            Err(error) => self.nav_cache_message = Some((format!("Could not start cache clear: {error}"), true)),
+        }
+    }
+
+    fn cancel_nav_cache(&mut self) {
+        if let Some(task) = self.nav_cache_task.as_mut() {
+            if let Some(cancel) = task.cancel.take() {
+                cancel.store(true, Ordering::Relaxed);
+                self.nav_cache_message = Some(("Cancelling navmesh cache build…".into(), false));
+            }
+        }
+    }
+
+    fn poll_nav_cache(&mut self, ctx: &egui::Context) {
+        let events: Vec<NavCacheEvent> = self.nav_cache_task.as_ref().map(|task| task.rx.try_iter().collect()).unwrap_or_default();
+        for event in events {
+            match event {
+                NavCacheEvent::Progress(status) => self.nav_cache_message = Some((status, false)),
+                NavCacheEvent::Finished(result) => {
+                    self.nav_cache_task = None;
+                    let message = match result {
+                        Ok(NavCacheOutcome::Built { skipped }) if skipped > 0 => {
+                            format!("Navmesh cache built; the game would skip {skipped} unloadable plugin(s).")
+                        }
+                        Ok(NavCacheOutcome::Built { .. }) => "Navmesh cache built.".into(),
+                        Ok(NavCacheOutcome::Cleared) => "Navmesh cache cleared.".into(),
+                        Ok(NavCacheOutcome::Cancelled) => "Cache build cancelled; the existing cache was kept.".into(),
+                        Err(error) => format!("Navmesh cache operation failed: {error}"),
+                    };
+                    let failed = message.contains("failed:");
+                    self.nav_cache_message = Some((message, failed));
+                    if let Some(home) = &self.home {
+                        if let Err(error) = fnv_nav::cache::size(&home.cache().join("navmesh.sqlite")) {
+                            self.nav_cache_message = Some((format!("{} Cache size could not be read: {error}", self.nav_cache_message.as_ref().map_or("", |(m, _)| m)), true));
+                        }
+                    }
+                }
+            }
+        }
+        if self.nav_cache_task.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    fn nav_cache_page(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(12.0);
+        ui.label(RichText::new("NAVMESH CACHE").small().strong().color(theme::GOLD_TEXT));
+        card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label("Prebuilds the navigation graph for the active load order. This can shorten navmesh startup in navigation features; it does not improve general frame rate.");
+            let cache = self.home.as_ref().map(|home| home.cache().join("navmesh.sqlite"));
+            match cache.as_deref() {
+                Some(path) => match fnv_nav::cache::size(path) {
+                    Ok(size) => ui.label(format!("Cache files: {}", megabytes(size))),
+                    Err(error) => ui.label(RichText::new(format!("Cache size unavailable: {error}")).color(BAD)),
+                },
+                None => ui.label(RichText::new("Cache folder unavailable.").color(BAD)),
+            };
+            if self.page_unsaved() {
+                ui.label(RichText::new("Save or apply load-order changes before building.").small().color(WEAK));
+            }
+            let busy = self.nav_cache_task.is_some();
+            let can_build = !busy && !self.page_unsaved() && self.game().is_some();
+            let can_clear = !busy && cache.as_deref().and_then(|path| fnv_nav::cache::size(path).ok()).is_some_and(|size| size > 0);
+            let can_cancel = self.nav_cache_task.as_ref().is_some_and(|task| task.cancel.is_some());
+            let mut build = false;
+            let mut clear = false;
+            let mut cancel = false;
+            ui.horizontal(|ui| {
+                if ui.add_enabled(can_build, egui::Button::new("Build Navmesh Cache")).clicked() {
+                    build = true;
+                }
+                if ui.add_enabled(can_clear, egui::Button::new("Clear Cache")).clicked() {
+                    clear = true;
+                }
+                if can_cancel && ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+            if busy {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let elapsed = self.nav_cache_task.as_ref().map_or(0.0, |task| task.started.elapsed().as_secs_f32());
+                    ui.label(format!("{} ({elapsed:.0}s)", self.nav_cache_message.as_ref().map_or("Working…", |(m, _)| m)));
+                });
+            } else if let Some((message, failed)) = &self.nav_cache_message {
+                ui.label(RichText::new(message).color(if *failed { BAD } else { GOOD }));
+            }
+            if build {
+                self.start_nav_cache_build(ui.ctx());
+            }
+            if clear {
+                self.start_nav_cache_clear(ui.ctx());
+            }
+            if cancel {
+                self.cancel_nav_cache();
+            }
+        });
+    }
+
     fn save_game_folder(&mut self) {
         let dir = PathBuf::from(self.game_edit.trim());
         let r = match GameInstall::open(&dir) {
@@ -6250,6 +6459,82 @@ impl App {
         if ok {
             self.ini = pending;
         }
+    }
+}
+
+fn nav_cache_schema_dir() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("the launcher's folder is unknown")?;
+    dir.ancestors()
+        .map(|parent| parent.join("schemas").join("esm"))
+        .find(|path| path.is_dir())
+        .ok_or_else(|| "schemas/esm was not found beside the launcher or in its source tree".into())
+}
+
+fn nav_cache_plugin_paths(game: &GameInstall, mods: &Path, names: &[String]) -> Result<Vec<(String, PathBuf)>, String> {
+    let layers = plugins::mod_content_layers(mods);
+    let layered = plugins::layered_plugin_files(&layers, Some(mods));
+    names
+        .iter()
+        .map(|name| {
+            let path = layered
+                .get(&name.to_ascii_lowercase())
+                .cloned()
+                .or_else(|| game.data_file(name))
+                .ok_or_else(|| format!("active plugin {name} was not found in the launcher's mods or Data folder"))?;
+            Ok((name.clone(), path))
+        })
+        .collect()
+}
+
+fn run_nav_cache_build(
+    game: GameInstall,
+    home: EngineHome,
+    names: Vec<String>,
+    cache: PathBuf,
+    cancel: Arc<AtomicBool>,
+    tx: Sender<NavCacheEvent>,
+) -> Result<NavCacheOutcome, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(NavCacheOutcome::Cancelled);
+    }
+    let _ = tx.send(NavCacheEvent::Progress("Finding active plugin files…".into()));
+    let plugin_paths = nav_cache_plugin_paths(&game, &home.mods(), &names)?;
+    let mut loaded = Vec::with_capacity(plugin_paths.len());
+    let mut skipped = 0;
+    for (name, path) in plugin_paths {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(NavCacheOutcome::Cancelled);
+        }
+        match fnv_esm::Plugin::open(&path) {
+            Ok(mut plugin) => {
+                plugin.name = name;
+                loaded.push(plugin);
+            }
+            Err(error) => {
+                skipped += 1;
+                let _ = tx.send(NavCacheEvent::Progress(format!("Skipping unreadable plugin: {name} ({error})")));
+            }
+        }
+    }
+    let (loaded, refused) = fnv_esm::loadorder::drop_unloadable(loaded);
+    skipped += refused.len();
+    let load_order = fnv_esm::LoadOrder::new(&loaded).map_err(|e| e.to_string())?;
+    let schema_dir = nav_cache_schema_dir()?;
+    let schema = fnv_esm::Schema::load_dir(&schema_dir).map_err(|e| format!("{}: {e}", schema_dir.display()))?;
+    let index = fnv_world::WorldIndex::build(&load_order, &schema);
+    let _ = tx.send(NavCacheEvent::Progress("Preparing navmesh graph…".into()));
+    let progress_tx = tx.clone();
+    match fnv_nav::cache::prebuild_cancellable_with_progress(&cache, &load_order, &schema, &index, &cancel, move |stage| {
+        let label = match stage {
+            fnv_nav::cache::BuildStage::ReadingRecords => "Reading navmesh records…",
+            fnv_nav::cache::BuildStage::BuildingGraph => "Building navmesh graph…",
+            fnv_nav::cache::BuildStage::WritingCache => "Writing SQLite cache…",
+        };
+        let _ = progress_tx.send(NavCacheEvent::Progress(label.into()));
+    })? {
+        Some(_) => Ok(NavCacheOutcome::Built { skipped }),
+        None => Ok(NavCacheOutcome::Cancelled),
     }
 }
 

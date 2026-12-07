@@ -82,6 +82,19 @@ OK uses the archive as it is. Manual lists the files, and `<data>` is the
 folder that becomes the mod. Nothing is copied until OK, and it is not copied
 into Data.
 
+## Navmesh cache
+
+The launcher's **Game folder -> Navmesh cache** card can build or clear the SQLite
+navigation-graph cache for the saved load order. In game, open **Pause Menu -> Settings
+-> Navmesh Cache** for the same controls and the cache size. Both screens show progress
+and allow a build to be cancelled; cancelling during graph assembly leaves the existing
+cache intact. The cache is stored in NVForever's cache folder, not in the game's `Data`
+folder. [documented: [navmesh design](docs/design/navmesh.md) §1]
+
+The graph is only built for navigation features that need it. Reusing the cache can
+shorten those startup builds; it is not a general frame-rate or FPS improvement.
+[documented: [navmesh design](docs/design/navmesh.md) §1]
+
 Script extenders (xNVSE, JIP LN, JohnnyGuitar and several smaller ones) are built into the
 engine: their script functions run without the plugin `.dll` files, which NVForever never
 loads. A mod that needs a plugin's engine patches, or a function not built yet, may not work.

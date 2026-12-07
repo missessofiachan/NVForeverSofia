@@ -29,7 +29,10 @@ undocumented_unsafe_blocks = "deny"
 
 [dependencies]
 fnv-install = { path = "../fnv-install" }
+fnv-esm = { path = "../fnv-esm" }
+fnv-nav = { path = "../fnv-nav" }
 fnv-save = { path = "../fnv-save" }
+fnv-world = { path = "../fnv-world" }
 # The languages NVForever's own words come in (the Language list), as the game reads them.
 fnv-util = { path = "../fnv-util" }
 # The game's settings menu: its tabs, categories and row order, and the menu file it writes

@@ -25,6 +25,9 @@ use fnv_sim::RefTable;
 use nvf_assets::actor::{ActorCtx, ActorParts};
 use nvf_assets::model::ModelCtx;
 use nvf_play::RefVisual;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
 
 /// Walking speed of travellers, game units per second: a person's walk in light armour
 /// (`fnv_ai::NPC_WALK`, docs/spec-notes/actors.md §8.10).
@@ -53,6 +56,153 @@ pub struct Traveller {
     pub doors_opened: Vec<(u32, f32)>,
     /// Landings over ledges logged so far.
     landed: u32,
+}
+
+enum NavCacheOutcome {
+    Built,
+    Cleared,
+    Cancelled,
+}
+
+enum NavCacheEvent {
+    Progress(String),
+    Finished(Result<NavCacheOutcome, String>),
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct NavCacheTask {
+    receiver: Option<Mutex<Receiver<NavCacheEvent>>>,
+    cancel: Option<Arc<AtomicBool>>,
+    initialized: bool,
+}
+
+pub(crate) fn cache_controls(
+    ui: Option<ResMut<nvf_play::pause::NavmeshCacheUi>>,
+    world: Res<WorldData>,
+    mut task: ResMut<NavCacheTask>,
+) {
+    let Some(mut ui) = ui else { return };
+    let Some(home) = fnv_install::EngineHome::user() else {
+        ui.status = "NVForever cache folder is unavailable.".into();
+        ui.request = None;
+        return;
+    };
+    let path = home.cache().join("navmesh.sqlite");
+    if !task.initialized {
+        match fnv_nav::cache::size(&path) {
+            Ok(size) => {
+                ui.size_bytes = size;
+                ui.status = if size == 0 { "No navmesh cache built yet.".into() } else { "Navmesh cache ready.".into() };
+            }
+            Err(error) => ui.status = format!("Cache size could not be read: {error}"),
+        }
+        task.initialized = true;
+    }
+
+    let mut events = Vec::new();
+    let mut disconnected = false;
+    let poisoned = if let Some(receiver) = task.receiver.as_ref() {
+        match receiver.lock() {
+            Ok(receiver) => {
+                events.extend(receiver.try_iter());
+                disconnected = matches!(receiver.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+                false
+            }
+            Err(_) => true,
+        }
+    } else {
+        false
+    };
+    if poisoned {
+        task.receiver = None;
+        task.cancel = None;
+        ui.busy = false;
+        ui.cancellable = false;
+        ui.status = "Navmesh cache worker state was poisoned.".into();
+    }
+    let mut finished = None;
+    for event in events {
+        match event {
+            NavCacheEvent::Progress(status) => ui.status = status,
+            NavCacheEvent::Finished(result) => finished = Some(result),
+        }
+    }
+    if let Some(result) = finished {
+        task.receiver = None;
+        task.cancel = None;
+        ui.busy = false;
+        ui.cancellable = false;
+        match result {
+            Ok(NavCacheOutcome::Built) => ui.status = "Navmesh cache built.".into(),
+            Ok(NavCacheOutcome::Cleared) => ui.status = "Navmesh cache cleared.".into(),
+            Ok(NavCacheOutcome::Cancelled) => ui.status = "Build cancelled; the existing cache was kept.".into(),
+            Err(error) => ui.status = format!("Navmesh cache operation failed: {error}"),
+        }
+        match fnv_nav::cache::size(&path) {
+            Ok(size) => ui.size_bytes = size,
+            Err(error) => ui.status = format!("{} Cache size could not be read: {error}", ui.status),
+        }
+    } else if disconnected && ui.busy {
+        task.receiver = None;
+        task.cancel = None;
+        ui.busy = false;
+        ui.cancellable = false;
+        ui.status = "Navmesh cache worker stopped without a result.".into();
+    }
+
+    if let Some(request) = ui.request.take() {
+        if request == nvf_play::pause::NavmeshCacheAction::Cancel {
+            if let Some(cancel) = task.cancel.as_ref() {
+                cancel.store(true, Ordering::Relaxed);
+                ui.cancellable = false;
+                ui.status = "Cancelling navmesh cache build…".into();
+            }
+        } else if !ui.busy {
+            let (tx, rx) = channel();
+            let cache = path.clone();
+            let (cancel, worker) = match request {
+                nvf_play::pause::NavmeshCacheAction::Build => {
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let worker_cancel = cancel.clone();
+                    let lo = world.lo;
+                    let schema = world.schema;
+                    let index = world.index;
+                    let progress_tx = tx.clone();
+                    let worker = std::thread::Builder::new().name("nvforever-nav-cache".into()).spawn(move || {
+                        let result = fnv_nav::cache::prebuild_cancellable_with_progress(&cache, lo, schema, index, &worker_cancel, move |stage| {
+                            let status = match stage {
+                                fnv_nav::cache::BuildStage::ReadingRecords => "Reading navmesh records…",
+                                fnv_nav::cache::BuildStage::BuildingGraph => "Building navmesh graph…",
+                                fnv_nav::cache::BuildStage::WritingCache => "Writing SQLite cache…",
+                            };
+                            let _ = progress_tx.send(NavCacheEvent::Progress(status.into()));
+                        })
+                        .map(|graph| if graph.is_some() { NavCacheOutcome::Built } else { NavCacheOutcome::Cancelled });
+                        let _ = tx.send(NavCacheEvent::Finished(result));
+                    });
+                    (Some(cancel), worker)
+                }
+                nvf_play::pause::NavmeshCacheAction::Clear => {
+                    let worker = std::thread::Builder::new().name("nvforever-nav-cache-clear".into()).spawn(move || {
+                        let result = fnv_nav::cache::clear(&cache).map(|()| NavCacheOutcome::Cleared);
+                        let _ = tx.send(NavCacheEvent::Finished(result));
+                    });
+                    (None, worker)
+                }
+                nvf_play::pause::NavmeshCacheAction::Cancel => unreachable!(),
+            };
+            match worker {
+                Ok(_) => {
+                    task.receiver = Some(Mutex::new(rx));
+                    task.cancel = cancel;
+                    ui.busy = true;
+                    ui.cancellable = task.cancel.is_some();
+                    ui.status = if ui.cancellable { "Starting navmesh cache build…".into() } else { "Clearing navmesh cache…".into() };
+                }
+                Err(error) => ui.status = format!("Could not start navmesh cache operation: {error}"),
+            }
+        }
+    }
 }
 
 /// The actor `--follow-npc` follows: the first traveller, else the first resident
@@ -127,11 +277,22 @@ impl NavState {
     pub fn build(world: &WorldData, trips: &[String], speed: f32, ledges: bool, show: bool, follow: bool) -> Result<NavState, String> {
         let mut startup: Vec<(bool, String)> = Vec::new();
         let t0 = std::time::Instant::now();
-        let records = NavRecords::read(world.lo);
-        let graph = NavGraph::build(world.lo, world.schema, world.index, &records);
+        let (graph, cache_hit, warning) = if let Some(home) = fnv_install::EngineHome::user() {
+            let path = home.cache().join("navmesh.sqlite");
+            let cached = fnv_nav::cache::load_or_build(&path, world.lo, world.schema, world.index);
+            (cached.graph, Some(cached.hit), cached.warning)
+        } else {
+            let records = NavRecords::read(world.lo);
+            (NavGraph::build(world.lo, world.schema, world.index, &records), None, None)
+        };
         let s = &graph.stats;
+        let cache_state = match cache_hit {
+            Some(true) => "cache hit",
+            Some(false) => "cache miss",
+            None => "cache unavailable",
+        };
         startup.push((true, format!(
-            "nav: graph of {} navmeshes, {} triangles, {} portal and {} ledge links ({} unresolved), {} doors ({} unresolved), built in {:.2}s",
+            "nav: graph of {} navmeshes, {} triangles, {} portal and {} ledge links ({} unresolved), {} doors ({} unresolved), {cache_state} in {:.2}s",
             s.navmeshes,
             s.triangles,
             s.portal_edges,
@@ -141,6 +302,9 @@ impl NavState {
             s.doors_unresolved,
             t0.elapsed().as_secs_f64()
         )));
+        if let Some(warning) = warning {
+            startup.push((false, format!("nav: {warning}")));
+        }
         // Objects flagged Obstacle that can come and go (docs/spec-notes/navmesh.md §7).
         startup.push((true, format!(
             "nav: {} obstacles that can be enabled or disabled stand on the navmesh, {} enabled as placed, {} triangles cut",

@@ -2231,6 +2231,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     let mut app = App::new();
     // A command for an entity that is gone is logged, not fatal (stray_commands.rs).
     app.set_error_handler(stray_commands::handler);
+    app.init_resource::<nav::NavCacheTask>().add_systems(Update, nav::cache_controls);
     #[cfg(target_os = "android")]
     {
         app.insert_resource(bevy::winit::WinitSettings::mobile());

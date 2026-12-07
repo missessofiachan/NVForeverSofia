@@ -17,8 +17,23 @@ trips (§6.2), physics for travelling NPCs in the game (§6.3).
 ## 1. Summary and assumptions
 
 - Navmeshes ship in the plugins (NAVM, 6,129 in the masters). NVForever reads them; it
-  does not generate navmesh. "Building" is assembling them into one graph per load order,
-  which takes 0.33 s for all masters, so it is done at start, not cached.
+  does not generate navmesh. "Building" is assembling them into one graph per load order.
+  The graph is cached in `<NVForever cache>/navmesh.sqlite`; `fnvtool nav prebuild`
+  generates it offline. Its key includes the ordered plugin names and each file's canonical
+  path, size and modification time, plus the cache format version. In-memory plugins use
+  SHA-256. A file replaced while preserving its path, size and modification time can reuse
+  a stale cache; delete `navmesh.sqlite` to force a rebuild.
+- The engine only creates this graph for nav-travel, navmesh-display or resident modes.
+  Ordinary gameplay does not build it. The recorded full-master graph build was 0.33 s;
+  this cache reduces graph-construction time in those modes, not frame time. Whether the
+  metadata lookup and SQLite read make those starts faster must be measured on a game
+  install; prebuilding alone is not evidence of an FPS gain.
+- The launcher Game Folder page and Pause Menu → Settings → Navmesh Cache expose build,
+  cancel, clear and on-disk-size controls. Builds run off the UI thread and report the
+  current stage. Cancellation is checked between record-reading, graph-building and
+  persistence; cancelling before persistence keeps the existing cache. SQLite writes use
+  WAL mode and a transaction, so an interrupted write is atomic. Clear deletes cached
+  rows transactionally rather than unlinking a database another process may have open.
 - Headless first (spec section 7): `fnv-nav` has no Bevy dependency; `fnvtool nav`
   tests it against the game data; the engine consumes it.
 - How the original game chooses and follows paths is not documented. Costs, clearances,
@@ -27,7 +42,8 @@ trips (§6.2), physics for travelling NPCs in the game (§6.3).
 
 ## 2. Crate `fnv-nav`
 
-Depends on `fnv-esm` and `fnv-world` only.
+Depends on `fnv-esm`, `fnv-world`, `postcard` and bundled `rusqlite`; cache files are
+rebuildable player data, not game data.
 
 | Module | Role |
 |---|---|
@@ -37,6 +53,7 @@ Depends on `fnv-esm` and `fnv-world` only.
 | `doors` | doors that open in place (DOOR references without XTEL): where they stand on the navmesh (`in_place_doors`, `set_in_place_doors`), their footprint, opening and stand-off; locked ones close their triangles |
 | `path` | `find_path`, `door_route`, `can_reach`; A*, funnel, shortcut pass, `walkable_line`; door stops on legs (`door_stops`, `square_approach`) |
 | `follow` | `Follower` (where to head along a path; `Steer::OpenDoor`), `Unstuck` (detours, replans), `Walker` (moves an actor on the navmesh surface without physics; `update_with` waits at doors) |
+| `cache` | SQLite persistence of the serialized graph, load-order source key, and rebuild-on-miss/corruption path; `fnvtool nav prebuild` writes the same cache used by the engine |
 
 ## 3. Paths
 

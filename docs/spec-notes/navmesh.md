@@ -315,6 +315,13 @@ That NPCs walk at that speed is [hypothesis].
 
 All commands take `<data_dir> <plugins>... --schema <dir>` and print one JSON document.
 
+- `fnvtool nav prebuild [--cache <path>]` → `fnv.nav.cache/1`: builds the graph and
+  stores it in SQLite (default: NVForever's own cache folder). `nvforever` reads the same
+  cache when it needs a nav graph; a missing, stale or invalid entry is rebuilt. The key
+  includes the ordered plugins' canonical paths, file sizes and modification times, and
+  the graph-cache format version. In-memory plugins use SHA-256. A file replaced while
+  preserving path, size and modification time can reuse a stale entry; remove the cache
+  database to force a rebuild.
 - `fnvtool nav survey` → `fnv.nav.survey/1`: definitions per plugin, versions, totals,
   navmeshes per space and per cell, triangle flag bits, slopes, winding, link types and
   link geometry percentiles, NVGD divisors, NAVI counts, and `checks`: a tally (count and

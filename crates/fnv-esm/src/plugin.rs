@@ -3,7 +3,9 @@
 use crate::raw::{self, EsmError, Node, Record};
 use bytes::Bytes;
 use fnv_util::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MasterRef {
@@ -43,6 +45,8 @@ pub struct Plugin {
     pub nodes: Vec<Node>,
     pub header: PluginHeader,
     pub file_size: u64,
+    cache_identity: Option<(PathBuf, u64, Option<u128>)>,
+    fingerprint: OnceLock<[u8; 32]>,
 }
 
 impl Plugin {
@@ -50,7 +54,16 @@ impl Plugin {
     pub fn open(path: impl AsRef<Path>) -> Result<Plugin, EsmError> {
         let p = path.as_ref();
         let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Plugin::parse_bytes(map_file(p)?, name)
+        let metadata = std::fs::metadata(p)?;
+        let path = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos());
+        let mut plugin = Plugin::parse_bytes(map_file(p)?, name)?;
+        plugin.cache_identity = Some((path, metadata.len(), modified));
+        Ok(plugin)
     }
 
     /// Parse a copy of `data`.
@@ -69,7 +82,24 @@ impl Plugin {
         };
         let header = parse_header(first)?;
         tracing::debug!(plugin = %name, masters = header.masters.len(), bytes = data.len(), "parsed plugin");
-        Ok(Plugin { name, nodes, header, file_size: data.len() as u64 })
+        Ok(Plugin {
+            name,
+            nodes,
+            header,
+            file_size: data.len() as u64,
+            cache_identity: None,
+            fingerprint: OnceLock::new(),
+        })
+    }
+
+    /// Path and file metadata captured when a file-backed plugin was opened.
+    pub fn cache_identity(&self) -> Option<(&Path, u64, Option<u128>)> {
+        self.cache_identity.as_ref().map(|(path, size, modified)| (path.as_path(), *size, *modified))
+    }
+
+    /// Content fingerprint for plugins that were parsed from memory.
+    pub fn fingerprint(&self) -> [u8; 32] {
+        *self.fingerprint.get_or_init(|| fnv_util::sha256::digest(&self.to_bytes()))
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {

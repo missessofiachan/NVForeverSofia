@@ -37,14 +37,14 @@ pub const STEP_SAMPLE: f32 = 8.0;
 pub const STEP_IN: f32 = 16.0;
 
 /// A worldspace or an interior cell (load-order FormIDs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Space {
     World(u32),
     Interior(u32),
 }
 
 /// How an edge leads on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EdgeKind {
     /// No triangle beyond (a boundary), or a link whose target is not loaded.
     Boundary,
@@ -59,7 +59,7 @@ pub enum EdgeKind {
 }
 
 /// One triangle of the graph.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NavTri {
     /// Index into [`NavGraph::meshes`].
     pub mesh: u32,
@@ -117,7 +117,7 @@ impl NavTri {
 }
 
 /// One navmesh of the graph.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct NavMesh {
     pub form_id: u32,
     pub cell: Option<u32>,
@@ -135,7 +135,7 @@ pub struct NavMesh {
 }
 
 /// A door that joins two triangles (usually in two spaces).
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DoorEdge {
     /// The door reference next to the triangle the edge starts from.
     pub door: u32,
@@ -156,7 +156,7 @@ pub struct DoorEdge {
 pub const EDGE_MATCH: f32 = 1.0;
 
 /// Counts of what the graph could and could not resolve while building.
-#[derive(Debug, Clone, Default, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct BuildStats {
     pub navmeshes: usize,
     pub triangles: usize,
@@ -181,7 +181,7 @@ pub struct BuildStats {
 }
 
 /// The nav graph.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct NavGraph {
     pub meshes: Vec<NavMesh>,
     pub tris: Vec<NavTri>,
@@ -252,7 +252,7 @@ pub struct NavGraph {
 
 /// A door's lock (XLOC) [documented: xEdit REFR XLOC]. A door with lock data starts
 /// locked [hypothesis, as `fnv_sim::world` assumes].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DoorLock {
     pub level: u8,
     /// The key that opens it.

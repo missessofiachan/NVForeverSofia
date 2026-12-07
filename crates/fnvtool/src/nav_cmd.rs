@@ -28,6 +28,14 @@ pub enum NavCmd {
         #[arg(long)]
         space: Option<String>,
     },
+    /// Build and persist the nav graph for this load order.
+    Prebuild {
+        #[command(flatten)]
+        w: WorldArgs,
+        /// Cache database path (defaults to NVForever's user cache folder).
+        #[arg(long)]
+        cache: Option<std::path::PathBuf>,
+    },
     /// The exterior cells of a worldspace's largest connected navmesh area, with its
     /// triangles in each (fnv.nav.cells/1): the walkable world, without the landscape
     /// beyond it.
@@ -94,6 +102,20 @@ pub fn run(cmd: NavCmd) -> anyhow::Result<Value> {
     match cmd {
         NavCmd::Survey { w } => with_lo(&w, |lo, schema| Ok(survey(lo, &WorldIndex::build(lo, schema), &NavRecords::read(lo)))),
         NavCmd::Graph { w, space } => with_lo(&w, |lo, schema| crate::nav_path::graph_cmd(lo, schema, space.as_deref())),
+        NavCmd::Prebuild { w, cache } => {
+            let cache = cache
+                .or_else(|| fnv_install::EngineHome::user().map(|home| home.cache().join("navmesh.sqlite")))
+                .ok_or_else(|| anyhow::anyhow!("could not determine the NVForever cache folder; pass --cache"))?;
+            with_lo(&w, |lo, schema| {
+                let index = WorldIndex::build(lo, schema);
+                let graph = fnv_nav::cache::prebuild(&cache, lo, schema, &index).map_err(anyhow::Error::msg)?;
+                Ok(json!({
+                    "cache": cache,
+                    "navmeshes": graph.stats.navmeshes,
+                    "triangles": graph.stats.triangles,
+                }))
+            })
+        }
         NavCmd::Cells { w, space } => with_lo(&w, |lo, schema| crate::nav_path::cells_cmd(lo, schema, &space)),
         NavCmd::Near { w, at, space, radius } => with_lo(&w, |lo, schema| crate::nav_path::near_cmd(lo, schema, &at, &space, radius)),
         NavCmd::Observed { w, samples, min_walk } => with_lo(&w, |lo, schema| crate::nav_path::observed_cmd(lo, schema, &samples, min_walk)),

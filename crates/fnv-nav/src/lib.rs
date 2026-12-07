@@ -24,6 +24,7 @@ pub mod load;
 pub mod obstacles;
 pub mod path;
 pub mod record;
+pub mod cache;
 
 pub use follow::{Follower, SkipCandidate, Steer, WalkEvent, Walker};
 pub use doors::InPlaceDoor;

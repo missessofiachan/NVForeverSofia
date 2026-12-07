@@ -14,6 +14,8 @@ repository = "https://github.com/LootJunkieAzza/NVForever"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+postcard = { version = "1", features = ["alloc"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 thiserror = "2"
 wasmtime = { version = "=51.0.1", default-features = false, features = ["anyhow", "std", "runtime", "cranelift", "component-model", "backtrace", "demangle"] }
 wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }

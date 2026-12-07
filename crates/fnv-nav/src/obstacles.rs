@@ -37,6 +37,7 @@ use crate::doors::{box_overlaps, Bounds, InPlaceDoor};
 use crate::graph::{NavGraph, Space};
 use fnv_esm::{LoadOrder, Schema};
 use fnv_world::WorldIndex;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// The header flag's name in the schema (`header_flags`).
@@ -54,7 +55,7 @@ pub const MAX_SIDE: f32 = 4096.0;
 const BELOW: f32 = 64.0;
 
 /// An obstacle reference as placed.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Obstacle {
     pub reference: u32,
     pub space: Space,
@@ -92,7 +93,7 @@ impl Obstacle {
 }
 
 /// An obstacle the graph knows: the triangles it cuts and whether it is enabled now.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObstacleCut {
     pub tris: Vec<u32>,
     pub enabled: bool,

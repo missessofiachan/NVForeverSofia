@@ -11,8 +11,11 @@ fnv-esm = { path = "../fnv-esm" }
 fnv-world = { path = "../fnv-world" }
 serde.workspace = true
 serde_json.workspace = true
+postcard.workspace = true
+rusqlite.workspace = true
 rayon = "1"
 tracing = "0.1"
 
 [dev-dependencies]
 proptest = "1"
+tempfile = "3"

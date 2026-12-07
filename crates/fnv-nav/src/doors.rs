@@ -11,14 +11,14 @@ use crate::graph::{door_lock, DoorLock, NavGraph, Space};
 use crate::path::PathParams;
 use fnv_esm::{LoadOrder, Schema};
 use fnv_world::WorldIndex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Corners (min, max) of an object's bounds.
 pub type Bounds = ([f32; 3], [f32; 3]);
 
 /// A door that opens in place, as placed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InPlaceDoor {
     /// The door reference.
     pub door: u32,
