@@ -122,6 +122,83 @@ existing failures documented below; do not fix those unrelated sites as part of 
   `cargo +nightly` (last reported version 1.102.0-nightly) for engine checks. [observed:
   current session]
 
+## Phase 3 implementation handoff
+
+Simulation/animation LOD is implemented. This is a gameplay/CPU-work reduction, not a
+measured FPS result. [observed: implementation and current validation]
+
+- `crates/fnv-sim/src/custom_tweaks.rs`, `engine/nvforever/src/settings.rs`,
+  `crates/nvf-settings-layout/src/lib.rs`, and `docs/settings-reference.md` register the
+  persisted **Sofia: Simulation LOD** setting under Gameplay › Sofia AI Suite, with Off,
+  Balanced and Aggressive choices (Balanced default). [observed: current source]
+- `engine/nvforever/src/locomotion.rs` staggers distant actor animation updates (2 frames
+  in Balanced beyond 3,200 units; 4 in Aggressive beyond 1,800) and accumulates elapsed `dt`.
+  Script layers, dialogue, held sequences, death/flinch, and combat activity remain full-rate.
+  Stale actor timers are pruned every 120 frames. [observed: current source]
+- `engine/nvforever/src/foot_ik.rs` preserves its existing 2,500-unit radius in Off/Balanced;
+  Aggressive uses 1,800 units. `engine/nvforever/src/ragdoll.rs` shortens awake limits only
+  for distant ragdolls, while water keeps the existing 30-second allowance. [observed: current source]
+- `crates/fnv-phys/src/sim_lod.rs` sweeps every 12 physics steps. It settles distant
+  single-body clutter and gore after a mode-specific delay, sleeps whole Rapier islands
+  only when every member is eligible, and wakes LOD sleepers as the player approaches or
+  when the setting is turned Off. It excludes held/keyframed/wind/projectile/multi-body
+  candidates and bodies under water; hit/push/placement paths restart the settle timer.
+  [observed: current source]
+- The physics LOD sweep scans bodies and builds temporary candidate/island collections every
+  12 physics steps. That maintenance cost could offset savings in scenes with many bodies;
+  profile it in a repeatable game scene before claiming a frame-time gain.
+  [observed: current source; hypothesis: net performance depends on scene]
+- Focused physics tests cover distance/hysteresis, Off-mode wake, impulse reset, whole-island
+  projectile exclusion, gore settling, submerged-body preservation, and ensure moving
+  clutter is not frozen after the settle timeout. `cargo test --release --locked -p fnv-phys`
+  passed (255 passed, 1 ignored). `nvf-settings-layout` tests (5 passed) and strict clippy
+  passed. [observed: current test output]
+- Strict `fnv-phys` clippy is blocked by `clippy::unnecessary_lazy_evaluations` in unchanged
+  `crates/fnv-phys/src/character.rs:767`. `fnv-sim` tests still have the unrelated
+  `scripted_activation_leaves_placed_mines_alone` failure (`Disarmed` vs `NoDefault`);
+  strict `fnv-sim` clippy reports existing type-complexity lints in
+  `custom_tweaks.rs` and `sofia_stealth.rs`. These are recorded, not changed.
+  [observed: current test output]
+- The root workspace release check passed before the final test-only safety guard. The
+  post-change physics test suite compiled and passed. The engine production binary check
+  also passed:
+  `distrobox enter fedora -- cargo +nightly check --release --locked --manifest-path engine/Cargo.toml --bin nvforever`.
+  [observed: current validation]
+- The full engine test build did not reach tests: it fails at the existing
+  `nvforever/src/discord_rpc.rs:305` call to `format_presence` with 7 arguments where 8 are
+  required (`E0061`). Strict engine clippy is blocked in unchanged `nvf-play` code by
+  recursion-depth overflow at `nvf-play/src/save.rs:918` and `clippy::unnecessary_lazy_evaluations`
+  at `pipboy/device_screen.rs:170` and `pipboy/items.rs:973`. No unrelated fixes were made.
+  [observed: current validation]
+- No representative gameplay benchmark or game Data directory is available here, so FPS
+  and frame-time gains are unmeasured. [observed]
+
+## Phase 4 implementation findings
+
+- The large-batch paths were already present: `detection.rs` parallelizes LOS at 32 rays
+  (chunks of 16) and read-only hostility queries at 256 pairs (chunks of 256). Both gather
+  stable inputs, run read-only work on Bevy's shared compute pool, and collect/apply answers
+  serially; small batches stay on the calling thread. [observed: current source]
+- Added a focused LOS parity test using 64 alternating rays through/around a synthetic wall;
+  it compares the parallel batch with serial answers and checks result ordering. The existing
+  `a_big_battle_casts_only_each_fighters_target_whatever_the_budget` test already covers
+  sight-budget prioritization. [observed: current source]
+- The focused test command did not reach tests:
+  `distrobox enter fedora -- cargo +nightly test --release --locked --manifest-path engine/Cargo.toml -p nvforever --lib parallel_sight_batch_matches_serial_answers_in_input_order`
+  fails to compile the existing `discord_rpc.rs:305` test call (`format_presence` supplies 7
+  of 8 arguments, `E0061`). This is the previously documented unrelated engine test-harness
+  blocker. [observed]
+- Targeted strict clippy was attempted with:
+  `distrobox enter fedora -- cargo +nightly clippy --release --locked --manifest-path engine/Cargo.toml -p nvforever --all-targets -- -D warnings`
+  It stops on unchanged `nvf-play` diagnostics at `save.rs:918`,
+  `pipboy/device_screen.rs:170`, and `pipboy/items.rs:973`. The whole-file formatting check,
+  `distrobox enter fedora -- rustfmt +nightly --check --edition 2024 engine/nvforever/src/detection.rs`,
+  reports differences in pre-existing `detection.rs` lines; the added test block itself
+  matches the formatter output. `git diff --check` passes. No unrelated fixes or broad
+  formatting were applied. [observed]
+- Phase 4 remains blocked until the engine test harness can compile. No gameplay FPS gain has
+  been measured. [observed]
+
 ## Phase checklist and todos
 
 These checkboxes mirror the session todo list below. Update both after each major change;
@@ -139,13 +216,15 @@ keep the dependency order and never mark work done before its checks pass.
 - [x] **Phase 2: slow-frame diagnostics** — code, docs, engine check, and settings-layout
   tests complete; profile unit tests/clippy have unrelated baseline blockers recorded here.
   Session todo: `phase2-slow-frame-watchdog`.
-- [ ] **Phase 3: simulation/animation LOD** — inspect current sleep/settle and animation/
-  Foot IK paths; implement safe distance/idle LOD with focused tests. Session todo:
+- [x] **Phase 3: simulation/animation LOD** — implementation and focused physics tests are
+  complete; the production binary check passes. Unrelated engine test/clippy blockers and
+  `fnv-sim` test/clippy failures are recorded above; in-game behavior/performance remains
+  unmeasured. Session todo:
   `phase3-simulation-lod`.
-- [ ] **Phase 4: deterministic AI/LOS parallelism** — inspect existing `ComputeTaskPool`
-  usage and AI/detection/physics constraints; gather, parallel read-only compute, serial
-  deterministic apply; add parity and budget tests. Session todo:
-  `phase4-ai-los-parallelization`.
+- [ ] **Phase 4: deterministic AI/LOS parallelism** — existing pool paths confirmed and a
+  serial/parallel LOS parity test added; test execution and strict clippy are blocked by
+  unrelated baseline errors recorded above. Session todo:
+  `phase4-ai-los-parallelization` (blocked).
 - [ ] **Phase 5: cooked physics cache and cell retention** — verify Rapier serialization
   support; add bounded strong `LEAF_CACHE` retention and a safe persistent cooked-TriMesh/
   BVH cache for eligible terrain/large static meshes, with async writes, invalidation, and

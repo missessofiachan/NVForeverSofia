@@ -13,6 +13,7 @@ An open-source, clean-room reimplementation of the **Fallout: New Vegas** engine
 - [Building from Source](#building-from-source)
 - [Sofia Fork Changes](#sofia-fork-changes)
   - [Navmesh Cache](#navmesh-cache)
+  - [Runtime Performance & Physics Parallelism](#runtime-performance--physics-parallelism)
   - [Amethyst Mod Manager Support (`--amethyst`)](#amethyst-mod-manager-support---amethyst)
   - [Gameplay, Gunplay, Stealth, AI & Controls](#gameplay-gunplay-stealth-ai--controls)
   - [Discord Rich Presence](#discord-rich-presence)
@@ -122,6 +123,47 @@ Both screens show build progress and support cancellation (cancelling during gra
 
 > **Note:** The navigation graph is only built for navigation features that require it. Reusing the cache can shorten those startup builds, but it is **not** a general frame-rate or FPS improvement. *(See [docs/design/navmesh.md](docs/design/navmesh.md) §1.)*
 
+### Runtime Performance & Physics Parallelism
+
+Release builds use thin LTO and one codegen unit for cross-crate optimization while
+retaining debug information for backtraces. `release-quick` keeps incremental builds,
+disables LTO, and uses 16 codegen units for faster iteration. [documented: [Cargo.toml](Cargo.toml), [engine/Cargo.toml](engine/Cargo.toml)]
+
+Physics uses Rapier's `parallel` feature together with `enhanced-determinism`; it uses
+Rayon's shared worker pool unless a dedicated pool is configured. Rapier's worker-count
+test verifies identical simulation results with 1, 2, and 8 workers, and `fnv-phys`
+determinism tests pass with parallel enabled. No additional Rayon version is introduced.
+[documented: [fnv-phys Cargo.toml](crates/fnv-phys/Cargo.toml), [Rapier thread-count test](vendor/rapier3d/tests/thread_count_determinism.rs)]
+
+Large AI detection batches also use Bevy's shared compute pool: line-of-sight rays and
+read-only hostility checks are gathered in stable order, computed in chunks, and applied
+serially. Smaller batches stay on the calling thread. This is intended to reduce CPU
+work on busy scenes; no in-game FPS gain has been measured.
+[documented: [detection batches](engine/nvforever/src/detection.rs),
+[round hostility](crates/fnv-game/src/awareness.rs)]
+
+These settings may improve CPU-bound frame time through optimized code and parallel
+physics work, but actual FPS gains depend on the scene and hardware and have not been
+measured in-game. Release retains Rust's default unwind behavior because the engine and
+supporting crates use `catch_unwind`. [documented: [engine body handling](engine/nvforever/src/body_weapons.rs), [DLSS handling](crates/nvf-dlss-files/src/download/mod.rs)]
+
+Optional slow-frame diagnostics are available under **Pause Menu → Settings → Debug**.
+They are off by default; choose a threshold or start with `--slow-frame-log-ms 17`
+(`NVF_SLOW_FRAME_LOG_MS=17`) to log a summary every 60 frames. The summary attributes
+Bevy system-span time to physics, AI/detection, animation/foot IK, script tick, asset
+streaming and render/GPU sync. GPU time is included only when renderer diagnostics provide
+a sample; these timings identify likely hotspots and do not themselves establish an FPS
+gain. [documented: [profile span collection](engine/nvforever/src/profile.rs), [settings](engine/nvforever/src/settings.rs)]
+
+**Gameplay → Sofia AI Suite → Sofia: Simulation LOD** offers Off, Balanced, and Aggressive
+modes. The modes reduce distant actor-animation and Foot IK work, shorten distant ragdoll
+awake limits, and gradually settle distant clutter and gore; held bodies, projectiles, and
+submerged bodies are excluded from physics LOD. Actors in combat, dialogue, scripted layers,
+held sequences, death, or flinch keep full-rate animation. Off wakes bodies put to sleep by
+this setting. [documented: [simulation LOD policy](engine/nvforever/src/sim_lod.rs), [physics LOD](crates/fnv-phys/src/sim_lod.rs)]
+The feature has focused physics tests, but no in-game FPS gain has been measured.
+[observed: no gameplay benchmark recorded, [performance handoff](docs/handoff/performance-progress.md)]
+
 ### Amethyst Mod Manager Support (`--amethyst`)
 
 - Native `--amethyst` CLI flag (optionally paired with `--profile "<Name>"`) auto-detects Amethyst Mod Manager (Flatpak or native Linux), reads `games/Fallout New Vegas/paths.json` (`staging_path` & `game_path`), and picks up `last_profile` from `amethyst.ini`.
@@ -194,6 +236,7 @@ Both screens show build progress and support cancellation (cancelling during gra
 | **AI skill difficulty** | `ai-skill-difficulty` | `Very Easy`–`Very Hard` scales NPC weapon skill for shot spread and melee attack chances without changing damage. |
 | **Tactical enemy approach** | `tactical-ai-approach` | Ranged fighters use spread-out flank approaches, including beyond weapon range. |
 | **Distance LOD** | `sofia-ai-lod` | `Off`, `Balanced`, `Aggressive` — throttles expensive cover/bound/wall-step searches for distant fighters while keeping animations and shooting smooth. |
+| **Simulation LOD** | `sofia-sim-lod` | `Off`, `Balanced`, `Aggressive` — reduces distant animation, Foot IK, ragdoll, clutter, and gore work; see the performance notes above. [documented: [engine policy](engine/nvforever/src/sim_lod.rs), [physics policy](crates/fnv-phys/src/sim_lod.rs)] |
 | **Think budget / frame** | `sofia-ai-budget` | `Unlimited`, `8`, `16`, `32` — caps expensive navmesh/raycast tactical searches per frame for smooth frame times in large battles. |
 | **Sight ray budget** | `sofia-sight-budget` | `256`, `512`, `1024` — line-of-sight physics raycast budget per detection round. |
 | **Tactical cover reload** | `sofia-cover-reload` | NPCs reload early (`< 35%` mag) while behind cover or out of sight instead of peeking empty. |

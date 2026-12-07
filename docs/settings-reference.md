@@ -2226,3 +2226,21 @@ brightness, beam and shadows), on their body, and see it change as they change t
   is not known yet keep the picture.
 - Command-line switches: `--scope-3d`
 - Registered in `engine/nvforever/src/settings.rs`
+
+### `sofia-slow-frame-log-ms`: Slow frame log threshold
+
+- On the page: Off, 17 ms, 25 ms, 33 ms or 50 ms.
+- In full: Logs a 60-frame summary when one or more frames meet or exceed the threshold.
+  The summary groups Bevy system spans into physics, AI/detection, animation/foot IK, script,
+  asset streaming and render/GPU sync; GPU time is shown only when renderer diagnostics provide it.
+- Command-line switches: `--slow-frame-log-ms <ms>` or `NVF_SLOW_FRAME_LOG_MS=<ms>`; either overrides the saved value.
+- Registered in `engine/nvforever/src/settings.rs`
+
+### `sofia-sim-lod`: Sofia simulation LOD
+
+- On the page: Off, Balanced or Aggressive.
+- In full: Throttles distant dynamic clutter and gore, shortens distant ragdoll awake limits,
+  reduces distant actor animation updates, and narrows the existing Foot IK range. Off
+  disables these new LOD changes and wakes bodies that this setting put to sleep.
+- Default: Balanced.
+- Registered in `engine/nvforever/src/settings.rs`

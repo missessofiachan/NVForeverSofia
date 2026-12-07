@@ -497,9 +497,18 @@ pub struct PhysWorld {
     /// Dynamic bodies added asleep ([`PreparedRef::asleep`]) whose contacts have not been
     /// found yet (see [`PhysWorld::update_queries`]).
     pending_sleep: Vec<RigidBodyHandle>,
+    /// Bodies temporarily put to sleep by simulation LOD, including every member of each
+    /// affected Rapier island.
+    pub(crate) sim_lod_sleeping: HashSet<RigidBodyHandle>,
+    /// When a LOD-eligible body began moving or was last struck, in physics seconds.
+    pub(crate) sim_lod_awake_since: HashMap<RigidBodyHandle, f64>,
+    /// Speeds at the previous LOD sweep, used to restart settling after an impulse.
+    pub(crate) sim_lod_speeds: HashMap<RigidBodyHandle, ([f32; 3], [f32; 3])>,
+    pub(crate) sim_lod_mode: u32,
+    pub(crate) sim_lod_last_sweep_step: Option<u64>,
     pub(crate) steps: u64,
     /// Game seconds stepped: each step's `dt` summed ([`PhysWorld::stepped_secs`]).
-    stepped_secs: f64,
+    pub(crate) stepped_secs: f64,
     /// Water: cell surfaces by area and placed volumes (`crate::water`).
     pub(crate) water: crate::water::Waters,
     /// The body held by the player's grab (`crate::grab`), driven before every step.
@@ -578,6 +587,11 @@ impl PhysWorld {
             new_bodies: Vec::new(),
             struck: Vec::new(),
             pending_sleep: Vec::new(),
+            sim_lod_sleeping: HashSet::new(),
+            sim_lod_awake_since: HashMap::new(),
+            sim_lod_speeds: HashMap::new(),
+            sim_lod_mode: 0,
+            sim_lod_last_sweep_step: None,
             steps: 0,
             stepped_secs: 0.0,
             water: Default::default(),
@@ -811,6 +825,9 @@ impl PhysWorld {
     }
 
     pub(crate) fn remove_body(&mut self, b: RigidBodyHandle) {
+        self.sim_lod_sleeping.remove(&b);
+        self.sim_lod_awake_since.remove(&b);
+        self.sim_lod_speeds.remove(&b);
         if let Some(body) = self.w.bodies.get(b) {
             for c in body.colliders() {
                 self.materials.remove(c);
@@ -903,6 +920,7 @@ impl PhysWorld {
             self.rouse_ragdoll(id);
         }
         let mut n = 0;
+        let mut reset_lod = Vec::new();
         let mut struck_ragdolls = Vec::new();
         for (h, b) in self.w.bodies.iter_mut() {
             if !b.is_dynamic() {
@@ -922,8 +940,12 @@ impl PhysWorld {
             b.apply_impulse(dir * (dv * m), true);
             // A query before the next step must not lose the wake-up (`update_queries`).
             self.struck.push(h);
+            reset_lod.push(h);
             struck_ragdolls.extend(self.ragdoll_of.get(&h).map(|o| o.0));
             n += 1;
+        }
+        for h in reset_lod {
+            self.reset_sim_lod_timer(h);
         }
         for id in struck_ragdolls {
             self.unsettle_ragdoll(id);
@@ -969,6 +991,7 @@ impl PhysWorld {
                 body.wake_up(true);
                 // A query before the next step must not lose the wake-up (`update_queries`).
                 self.struck.push(b);
+                self.reset_sim_lod_timer(b);
                 woken += 1;
             }
         }
@@ -1007,6 +1030,7 @@ impl PhysWorld {
         body.set_angvel(body.angvel() + spin, true);
         // A query before the next step must not lose the wake-up (`update_queries`).
         self.struck.push(b);
+        self.reset_sim_lod_timer(b);
         Some(dv.length() / k)
     }
 
@@ -1015,14 +1039,15 @@ impl PhysWorld {
     /// how many bodies it set, 0 when the reference has no dynamic body.
     pub fn set_ref_velocity(&mut self, form_id: u32, axis: usize, speed: f32) -> usize {
         let k = self.k;
-        let Some(bodies) = self.refs.get(&form_id) else { return 0 };
+        let Some(bodies) = self.refs.get(&form_id).cloned() else { return 0 };
         let mut set = 0;
-        for &b in bodies {
+        for b in bodies {
             let Some(body) = self.w.bodies.get_mut(b).filter(|x| x.is_dynamic()) else { continue };
             let mut v = body.linvel();
             v[axis.min(2)] = speed * k;
             body.set_linvel(v, true);
             self.struck.push(b);
+            self.reset_sim_lod_timer(b);
             set += 1;
         }
         set
@@ -1167,6 +1192,7 @@ impl PhysWorld {
     /// the step ([`PhysWorld::update_queries`]).
     pub(crate) fn body_placed(&mut self, h: RigidBodyHandle) {
         self.struck.push(h);
+        self.reset_sim_lod_timer(h);
         // Drawn where it was put, not on the way there (`crate::drawn`).
         self.before.forget(h);
         self.mark_dirty(DirtyBy::Transform);
@@ -1551,6 +1577,11 @@ impl PhysWorld {
             new_bodies: self.new_bodies.clone(),
             struck: self.struck.clone(),
             pending_sleep: self.pending_sleep.clone(),
+            sim_lod_sleeping: self.sim_lod_sleeping.clone(),
+            sim_lod_awake_since: self.sim_lod_awake_since.clone(),
+            sim_lod_speeds: self.sim_lod_speeds.clone(),
+            sim_lod_mode: self.sim_lod_mode,
+            sim_lod_last_sweep_step: self.sim_lod_last_sweep_step,
             steps: self.steps,
             stepped_secs: self.stepped_secs,
             water: self.water.clone(),

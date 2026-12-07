@@ -20,6 +20,7 @@ static ENEMY_DAMAGE_MULT: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0f32
 static HEADSHOT_DAMAGE_MULT: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0f32
 // Sofia AI Suite — Phase 1: Performance (Distance LOD, Think Budget, Sight Ray Budget)
 static SOFIA_AI_LOD: AtomicU32 = AtomicU32::new(1); // 0 = Off, 1 = Balanced, 2 = Aggressive
+static SOFIA_SIM_LOD: AtomicU32 = AtomicU32::new(1); // 0 = Off, 1 = Balanced, 2 = Aggressive
 static SOFIA_AI_BUDGET: AtomicU32 = AtomicU32::new(16); // 0 = Unlimited, else max heavy searches/frame
 static SOFIA_SIGHT_BUDGET: AtomicU32 = AtomicU32::new(512); // 256 / 512 / 1024
 // Sofia AI Suite — Phase 2: Firefight Realism (Tactical Cover Reload & Bullet Suppression)
@@ -242,6 +243,15 @@ pub fn sofia_ai_lod() -> u32 {
 
 pub fn set_sofia_ai_lod(mode: u32) {
     SOFIA_AI_LOD.store(mode.min(2), Ordering::Relaxed);
+}
+
+/// Sofia AI Suite — simulation and animation LOD mode: 0 = Off, 1 = Balanced, 2 = Aggressive.
+pub fn sofia_sim_lod() -> u32 {
+    SOFIA_SIM_LOD.load(Ordering::Relaxed).min(2)
+}
+
+pub fn set_sofia_sim_lod(mode: u32) {
+    SOFIA_SIM_LOD.store(mode.min(2), Ordering::Relaxed);
 }
 
 /// Sofia AI Suite — Max heavy tactical searches per frame (0 = Unlimited).

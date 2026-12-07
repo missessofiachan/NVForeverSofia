@@ -70,6 +70,7 @@ impl PhysWorld {
             self.set_mass(h, s.mass);
         }
         self.gore.insert(s.id, h);
+        self.reset_sim_lod_timer(h);
         self.mark_dirty(crate::world::DirtyBy::Bodies);
     }
 
@@ -98,6 +99,7 @@ impl PhysWorld {
         let Some(b) = self.w.bodies.get_mut(h) else { return false };
         b.set_linvel(b.linvel() + vec3(dv) * k, true);
         self.struck.push(h);
+        self.reset_sim_lod_timer(h);
         true
     }
 

@@ -26,6 +26,8 @@ rapier3d = { path = "vendor/rapier3d" }
 
 [profile.release]
 debug = 1
+lto = "thin"
+codegen-units = 1
 
 # For iterating (#1956): release with incremental compilation, in target/release-quick, so it never
 # invalidates target/release (engine/Cargo.toml has the same profile and the numbers).
@@ -34,3 +36,5 @@ debug = 1
 [profile.release-quick]
 inherits = "release"
 incremental = true
+lto = false
+codegen-units = 16

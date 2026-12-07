@@ -79,7 +79,7 @@ impl PhysWorld {
     }
 
     /// The share of a body's height under water (0 to 1), and none out of water.
-    fn submerged(&self, h: RigidBodyHandle) -> Option<f32> {
+    pub(crate) fn submerged(&self, h: RigidBodyHandle) -> Option<f32> {
         let c = self.w.bodies.get(h)?.center_of_mass() / self.k;
         let surface = self.water_surface_for([c.x, c.y, c.z])?;
         let (lo, hi) = self.body_height(h)?;

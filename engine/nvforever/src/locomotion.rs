@@ -13,7 +13,7 @@ use fnv_actor::locomotion::{choose, direction, hurt_move_in, wrap01, Blend, Body
 use fnv_nav::follow::{heading_delta, SPOT_TURN_RATE, SPOT_TURN_START};
 use nvf_assets::actor::{bind_clip, clip_binding, ClipSource, PreparedSkeleton};
 use nvf_assets::anim_play::{BlendPlayer, BoundClip, Layer, PoseMask, MAX_LAYERS};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
@@ -1049,6 +1049,8 @@ type ActorAnimParts = (
     Option<&'static mut crate::creature_stance::CreatureStance>,
     Option<&'static Name>,
     Option<&'static crate::talk_clips::TalkClip>,
+    Option<&'static crate::limbs::ActorRig>,
+    Option<&'static GlobalTransform>,
 );
 
 /// Actors posed in one task of [`drive`] on the compute pool.
@@ -1064,21 +1066,51 @@ const DRIVE_CHUNK: usize = 8;
 pub fn drive(
     time: Res<Time>,
     mut actors: Query<ActorAnimParts>,
+    camera: Query<&GlobalTransform, crate::fly::WorldCamera>,
     mut transforms: Query<&mut Transform>,
     mut cost: ResMut<ActorAnimCost>,
+    mut lod: Local<crate::sim_lod::ActorLodClock>,
 ) {
     let t0 = std::time::Instant::now();
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
+    let mode = fnv_sim::custom_tweaks::sofia_sim_lod();
+    lod.begin_frame(mode);
+    let camera = camera.iter().next().map(GlobalTransform::translation);
     let mut items: Vec<_> = actors.iter_mut().collect();
+    let mut updates = Vec::with_capacity(items.len());
+    for item in &mut items {
+        let actor = item.11.map(|rig| rig.reference);
+        let distance = camera
+            .zip(item.12.map(GlobalTransform::translation))
+            .map(|(camera, actor)| camera.distance(actor));
+        let full_rate = item.0.hold
+            || item.3.is_some()
+            || item.4.is_some()
+            || item.5.is_some()
+            || item.10.is_some()
+            || !item.1.script_layers.is_empty()
+            || item.7.as_ref().is_some_and(|p| p.fighting || p.sights || p.blocking || p.attack.is_some() || p.weapon_visibility.is_some());
+        updates.push(actor.map_or(Some(dt), |id| lod.tick(id, distance, full_rate, dt)));
+    }
+    if lod.should_prune() {
+        let live: HashSet<u32> = items.iter().filter_map(|item| item.11.map(|rig| rig.reference)).collect();
+        lod.retain(&live);
+    }
     // A dead actor's pose stands only while nothing else wrote its bones
     // (`BlendPlayer::pose_held`): asked here, before anything is written.
-    let written: Vec<bool> = items.iter().map(|it| it.3.is_some() && it.1.written_since(&mut transforms)).collect();
-    let mut jobs: Vec<(_, bool)> = items.iter_mut().zip(written).collect();
-    let one_chunk = |chunk: &mut [(&mut ActorAnimItem, bool)]| {
+    let written: Vec<bool> = items
+        .iter_mut()
+        .zip(&updates)
+        .map(|(it, dt)| dt.is_some() && it.3.is_some() && it.1.written_since(&mut transforms))
+        .collect();
+    let mut jobs: Vec<(_, bool, Option<f32>)> = items.iter_mut().zip(written).zip(updates).map(|((item, written), dt)| (item, written, dt)).collect();
+    let one_chunk = |chunk: &mut [(&mut ActorAnimItem, bool, Option<f32>)]| {
         let mut c = ActorAnimCost::default();
         let (mut scratch, mut out) = (Vec::new(), Vec::new());
-        for (item, written) in chunk.iter_mut() {
-            drive_one(item, *written, dt, now, &mut scratch, &mut out, &mut c);
+        for (item, written, dt) in chunk.iter_mut() {
+            if let Some(dt) = *dt {
+                drive_one(item, *written, dt, now, &mut scratch, &mut out, &mut c);
+            }
         }
         (c, out)
     };
@@ -1105,7 +1137,7 @@ type ActorAnimItem<'w, 's> = bevy::ecs::query::QueryItem<'w, 's, ActorAnimParts>
 /// `out` (written by the caller); `written` is [`BlendPlayer::written_since`] for a dead
 /// one. Only the actor's own components are touched.
 fn drive_one(item: &mut ActorAnimItem<'_, '_>, written: bool, dt: f32, now: f32, scratch: &mut Vec<(usize, Transform)>, out: &mut Vec<(Entity, Transform)>, cost: &mut ActorAnimCost) {
-    let (lo, player, weapon, dying, flinch, seated, idle, pose, creature, name, talk) = item;
+    let (lo, player, weapon, dying, flinch, seated, idle, pose, creature, name, talk, ..) = item;
     let (flinch, seated, idle, name, talk) = (*flinch, *seated, *idle, *name, *talk);
     // Set below for a standing actor's idle only.
     player.over_movement = 0;

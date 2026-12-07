@@ -139,6 +139,7 @@ impl PhysWorld {
         body.wake_up(true);
         // A query before the next step must not lose the wake-up (`update_queries`).
         self.struck.push(b);
+        self.reset_sim_lod_timer(b);
         self.grip = Some(Grip { on, body: i, local: arr3(local), mass: m, target: at, params });
         Some(m)
     }
@@ -183,6 +184,7 @@ impl PhysWorld {
                 }
                 body.wake_up(true);
                 self.struck.push(b);
+                self.reset_sim_lod_timer(b);
             }
         }
         Some(g)

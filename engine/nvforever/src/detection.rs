@@ -1645,6 +1645,70 @@ mod tests {
     }
 
     #[test]
+    fn parallel_sight_batch_matches_serial_answers_in_input_order() {
+        bevy::tasks::ComputeTaskPool::get_or_init(|| {
+            bevy::tasks::TaskPoolBuilder::new().num_threads(4).build()
+        });
+
+        fn add_wall(phys: &mut PhysState) {
+            use fnv_collide::{CollisionObject, Iso, Motion, Shape};
+
+            let wall = CollisionObject {
+                node: None,
+                node_block: 0,
+                node_transform: Iso::IDENTITY,
+                body_transform: Iso::IDENTITY,
+                motion: Motion::Static,
+                layer: fnv_phys::layers::STATIC,
+                mass: 0.0,
+                friction: 0.5,
+                restitution: 0.0,
+                shape: Shape::Box {
+                    half_extents: [10.0, 100.0, 100.0],
+                }
+                .into(),
+                shell: 0.0,
+                material: None,
+                wind: false,
+            };
+            phys.world.add_ref(
+                &fnv_phys::RefPose {
+                    form_id: 0x10,
+                    position: [500.0, 0.0, 0.0],
+                    rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                    scale: 1.0,
+                },
+                &[wall],
+            );
+        }
+
+        let rays: Vec<_> = (0..64)
+            .map(|i| {
+                let y = if i % 2 == 0 { 0.0 } else { 250.0 };
+                ([0.0, y, 0.0], [1000.0, y, 0.0])
+            })
+            .collect();
+        let mut serial = PhysState::default();
+        add_wall(&mut serial);
+        let expected: Vec<_> = rays
+            .iter()
+            .map(|&(from, to)| clear_sight(Some(&mut serial), from, to))
+            .collect();
+
+        let mut parallel = PhysState::default();
+        add_wall(&mut parallel);
+        let actual = clear_sights(&mut parallel, &rays, &mut SightCounts::default());
+
+        assert_eq!(actual, expected);
+        assert!(
+            actual
+                .iter()
+                .enumerate()
+                .all(|(i, clear)| *clear == (i % 2 == 1))
+        );
+    }
+
+    #[test]
     fn a_lit_puppet_alone_gets_the_chest_light() {
         let pip = Some((300.0, 0.8));
         let chest = [1.0, 2.0, 3.0];

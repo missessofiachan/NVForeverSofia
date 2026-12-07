@@ -798,6 +798,7 @@ pub(crate) fn pose(
     time: Res<Time>,
     virt: Res<Time<Virtual>>,
     mut phys: ResMut<PhysState>,
+    player: Option<Res<nvf_play::player::Player>>,
     mut ragdolls: ResMut<Ragdolls>,
     mut corpses: Query<(AnyRig, &mut Corpse, &InheritedVisibility)>,
     globals: Query<&GlobalTransform>,
@@ -810,6 +811,13 @@ pub(crate) fn pose(
     let last = ragdolls.last_steps.replace(steps);
     let stepped = last.map_or(0, |last| steps.saturating_sub(last));
     let dt = last.map_or(time.delta_secs(), |_| stepped as f32 * phys.world.params.dt);
+    let sim_lod = fnv_sim::custom_tweaks::sofia_sim_lod();
+    let player_feet = player.as_deref().map(|player| player.feet);
+    if sim_lod == 0 {
+        phys.world.update_sim_lod(sim_lod, [0.0; 3]);
+    } else if let Some(feet) = player_feet {
+        phys.world.update_sim_lod(sim_lod, feet);
+    }
     // The awake guard counts full-speed time only: under a slowed clock (VATS, a kill
     // camera) a corpse moves on, slowed, until the clock is back, and is not held at rest
     // in the middle of the slow motion [design: the owner, 2026-11-11, make sure it works
@@ -958,12 +966,16 @@ pub(crate) fn pose(
         }
         // Its time limit: a fresh one's depends on how many others move.
         let crowded = c.woken == Woken::Fresh && !full_time.contains(&id);
-        let limit = match c.woken {
+        let base_limit = match c.woken {
             Woken::Shoved => MAX_AWAKE_SHOVED,
             Woken::Fresh if crowded => MAX_AWAKE_CROWDED,
             Woken::Fresh => MAX_AWAKE,
         };
-        let limit = if phys.world.ragdoll_in_water(id) { limit.max(MAX_AWAKE_IN_WATER) } else { limit };
+        let distance = player_feet
+            .zip(phys.world.ragdoll_center(id))
+            .map(|(feet, center)| crate::sim_lod::distance(feet, center));
+        let in_water = phys.world.ragdoll_in_water(id);
+        let limit = crate::sim_lod::ragdoll_awake_limit(sim_lod, distance, base_limit, in_water);
         let last_window = ragdolls.calm.get(&id).map_or((0.0, 0.0), |m| (m.speed, m.spin));
         let spinner = ragdolls.calm.get(&id).map_or_else(String::new, |m| m.spinner.clone());
         let (awake, calm_for) = (c.awake, c.calm);

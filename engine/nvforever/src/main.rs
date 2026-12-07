@@ -147,6 +147,7 @@ mod game_digest;
 mod graphics;
 mod grass;
 mod grass_fire_fx;
+mod sim_lod;
 mod head_look;
 mod rigid_head_probe;
 mod idles;
@@ -971,6 +972,10 @@ struct Args {
     /// settings page's Debug row Terrain wireframe).
     #[arg(long)]
     terrain_wireframe: bool,
+    /// Log timing buckets in play mode for frames at or above this many milliseconds.
+    /// NVF_SLOW_FRAME_LOG_MS sets the same threshold; 0 disables it.
+    #[arg(long, env = "NVF_SLOW_FRAME_LOG_MS", value_parser = clap::value_parser!(u32).range(0..=1000))]
+    slow_frame_log_ms: Option<u32>,
     /// With --play: draw the developer markers of shots: a cross at each impact and a
     /// line from the muzzle along each hitscan shot (settings page: Developer).
     #[arg(long)]
@@ -1635,6 +1640,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         return exit;
     }
     // The run log and crash reports in NVForever's home (crash.rs).
+    profile::set_slow_frame_log_override(args.slow_frame_log_ms);
     crash::install(args.data(), args.handoff.is_some());
     let pre_window_start = std::time::Instant::now();
     let mut pre_window = start_times::PreWindowTimes::default();

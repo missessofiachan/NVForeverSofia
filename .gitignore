@@ -2,6 +2,7 @@
 /engine/target/
 /engine/target-*/
 /target-*/
+/vendor/rapier3d/target/
 /tools/capture/nvf_capture/target/
 **/runs/
 **/__pycache__/

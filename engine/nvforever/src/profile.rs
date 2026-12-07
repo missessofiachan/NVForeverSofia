@@ -67,10 +67,11 @@ use bevy::log::tracing_subscriber::Layer;
 use bevy::log::BoxedLayer;
 use bevy::core_pipeline::core_3d::{AlphaMask3d, Opaque3d};
 use bevy::core_pipeline::prepass::{AlphaMask3dPrepass, Opaque3dPrepass};
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
 use bevy::render::render_phase::ViewBinnedRenderPhases;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -91,6 +92,39 @@ fn hitch_ms() -> f64 {
 
 /// Spans listed in a hitch's line.
 const LISTED_HITCH: usize = 25;
+
+const SLOW_FRAME_WINDOW_FRAMES: usize = 60;
+const SLOW_FRAME_BUCKETS: [&str; 7] = ["physics", "AI/detection", "animation/foot IK", "script tick", "asset streaming", "render/GPU sync", "other"];
+const NO_SLOW_FRAME_OVERRIDE: u32 = u32::MAX;
+
+static SLOW_FRAME_LOG_MS: AtomicU32 = AtomicU32::new(0);
+static SLOW_FRAME_LOG_OVERRIDE_MS: AtomicU32 = AtomicU32::new(NO_SLOW_FRAME_OVERRIDE);
+
+/// The threshold stored in NVForever.ini; zero disables slow-frame summaries.
+pub fn configured_slow_frame_log_ms() -> u32 {
+    SLOW_FRAME_LOG_MS.load(Relaxed)
+}
+
+/// Set the threshold stored in NVForever.ini.
+pub fn set_slow_frame_log_ms(ms: u32) {
+    SLOW_FRAME_LOG_MS.store(ms, Relaxed);
+}
+
+/// The active threshold, with a command-line or environment value taking precedence.
+pub fn slow_frame_log_ms() -> u32 {
+    let override_ms = SLOW_FRAME_LOG_OVERRIDE_MS.load(Relaxed);
+    if override_ms == NO_SLOW_FRAME_OVERRIDE { configured_slow_frame_log_ms() } else { override_ms }
+}
+
+pub fn slow_frame_log_override_ms() -> Option<u32> {
+    let ms = SLOW_FRAME_LOG_OVERRIDE_MS.load(Relaxed);
+    (ms != NO_SLOW_FRAME_OVERRIDE).then_some(ms)
+}
+
+/// Set the command-line/environment override before the logging subscriber is installed.
+pub fn set_slow_frame_log_override(ms: Option<u32>) {
+    SLOW_FRAME_LOG_OVERRIDE_MS.store(ms.unwrap_or(NO_SLOW_FRAME_OVERRIDE), Relaxed);
+}
 
 /// How many spans a hitch's line lists: [`LISTED_HITCH`] or `NVF_PLAY_TEST_PROFILE_HITCH_SPANS`.
 fn listed_hitch() -> usize {
@@ -206,10 +240,11 @@ static PIPELINES_WAITING: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 
 /// Time per span key since the last frame's report: (seconds, entries).
 static FRAME: Mutex<Option<HashMap<String, (f64, u64)>>> = Mutex::new(None);
+static FRAME_BUCKETS: Mutex<[f64; SLOW_FRAME_BUCKETS.len()]> = Mutex::new([0.0; SLOW_FRAME_BUCKETS.len()]);
 
-/// The layer, when the profile is asked for.
+/// The layer is present so the in-game threshold can be enabled after startup. Timers are
+/// collected only while the profile or slow-frame logger is active.
 pub fn layer() -> Option<BoxedLayer> {
-    interval()?;
     Some(Box::new(SpanTimes))
 }
 
@@ -220,6 +255,7 @@ struct SpanTimes;
 /// encoder being finished) and when it was last entered.
 struct Timing {
     key: String,
+    bucket: usize,
     entered: Option<Instant>,
 }
 
@@ -265,15 +301,23 @@ fn span_key(base: &str, fields: NameField) -> String {
 
 impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SpanTimes {
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
+        if interval().is_none() && !matches!(attrs.metadata().name(), "system" | "finish_command_buffer" | "queue_submit") {
+            return;
+        }
         let mut fields = NameField::default();
         attrs.record(&mut fields);
+        let category_name = fields.name.as_deref().or(fields.system.as_deref()).unwrap_or(attrs.metadata().name());
+        let bucket = slow_frame_bucket(category_name);
         let key = span_key(attrs.metadata().name(), fields);
         if let Some(span) = ctx.span(id) {
-            span.extensions_mut().insert(Timing { key, entered: None });
+            span.extensions_mut().insert(Timing { key, bucket, entered: None });
         }
     }
 
     fn on_enter(&self, id: &Id, ctx: Context<'_, S>) {
+        if interval().is_none() && slow_frame_log_ms() == 0 {
+            return;
+        }
         if let Some(span) = ctx.span(id) {
             if let Some(t) = span.extensions_mut().get_mut::<Timing>() {
                 t.entered = Some(Instant::now());
@@ -282,20 +326,31 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SpanTimes {
     }
 
     fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
+        if interval().is_none() && slow_frame_log_ms() == 0 {
+            return;
+        }
         let Some(span) = ctx.span(id) else { return };
         let mut ext = span.extensions_mut();
         let Some(t) = ext.get_mut::<Timing>() else { return };
         let Some(at) = t.entered.take() else { return };
+        let profiling = interval().is_some();
+        if !profiling && slow_frame_log_ms() == 0 {
+            return;
+        }
         let secs = at.elapsed().as_secs_f64();
-        let mut totals = TOTALS.lock().unwrap_or_else(|e| e.into_inner());
-        let e = totals.get_or_insert_with(HashMap::new).entry(t.key.clone()).or_default();
-        e.0 += secs;
-        e.1 += 1;
-        drop(totals);
+        if profiling {
+            let mut totals = TOTALS.lock().unwrap_or_else(|e| e.into_inner());
+            let e = totals.get_or_insert_with(HashMap::new).entry(t.key.clone()).or_default();
+            e.0 += secs;
+            e.1 += 1;
+        }
         let mut frame = FRAME.lock().unwrap_or_else(|e| e.into_inner());
         let e = frame.get_or_insert_with(HashMap::new).entry(t.key.clone()).or_default();
         e.0 += secs;
         e.1 += 1;
+        if slow_frame_log_ms() > 0 {
+            FRAME_BUCKETS.lock().unwrap_or_else(|e| e.into_inner())[t.bucket] += secs;
+        }
     }
 }
 
@@ -327,10 +382,16 @@ impl Plugin for ProfilePlugin {
             fnv_ai::apart::probe::enable();
             app.add_systems(Last, report_counts);
         }
-        let Some(every) = interval() else { return };
+        let every = interval();
+        app.init_resource::<SlowFrameWindow>();
+        if every.is_none() {
+            app.add_systems(Last, report_slow_frames);
+        }
+        if every.is_some() || slow_frame_log_ms() > 0 {
+            crate::graphics::ensure_render_diagnostics(app);
+        }
+        let Some(every) = every else { return };
         info!("test aid NVF_PLAY_TEST_PROFILE: a span profile every {every} s");
-        // GPU time per render pass (timestamp queries, Vulkan and DX12): `profile gpu:`.
-        crate::graphics::ensure_render_diagnostics(app);
         app.insert_resource(ProfileWindow { every, ..default() }).init_resource::<AssetChanges>().init_resource::<ChangedAssets>().add_systems(
             Last,
             (
@@ -789,6 +850,7 @@ fn actors_cast_no_shadows(
 fn report(
     time: Res<Time<Real>>,
     mut w: ResMut<ProfileWindow>,
+    mut slow_window: ResMut<SlowFrameWindow>,
     // Without the light in the air's solid cores, counted on their own (solid_cores.rs).
     meshes: Query<(&Mesh3d, Option<&MeshMaterial3d<nvf_assets::NifMaterial>>, &ViewVisibility), Without<crate::solid_cores::SolidCore>>,
     (moved, cores): (Query<(), (With<Mesh3d>, Changed<GlobalTransform>, Without<crate::solid_cores::SolidCore>)>, Query<(), With<crate::solid_cores::SolidCore>>),
@@ -813,8 +875,8 @@ fn report(
     // A slow frame's own spans: those ended since the last report, whatever the thread.
     let now = Instant::now();
     let frame = FRAME.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
-    if let Some(at) = last.replace(now) {
-        let ms = now.duration_since(at).as_secs_f64() * 1000.0;
+    let buckets = take_frame_buckets();
+    if let Some(ms) = last.replace(now).map(|at| now.duration_since(at).as_secs_f64() * 1000.0) {
         if ms >= hitch_ms() {
             let line = format!(
                 "{}; pipelines {pipelines} ({new_pipelines} new since the frame before, {} waiting)",
@@ -827,6 +889,14 @@ fn report(
             } else {
                 info!("{line}");
             }
+        }
+        let threshold = slow_frame_log_ms();
+        if threshold > 0 {
+            if let Some(summary) = slow_window.observe(ms, &buckets, threshold, gpu_elapsed_ms(&diagnostics)) {
+                info!("{}", summary.line());
+            }
+        } else {
+            *slow_window = SlowFrameWindow::default();
         }
     }
     let dt = time.delta_secs();
@@ -936,6 +1006,138 @@ fn report(
         info!("profile gpu: ms a frame: {}", listed.join(", "));
     }
     *w = ProfileWindow { every: w.every, cpu_at: cpu, reports: w.reports.wrapping_add(1), ..default() };
+}
+
+#[derive(Resource, Default)]
+struct SlowFrameWindow {
+    frames: usize,
+    slow_frames: usize,
+    total_ms: f64,
+    max_ms: f64,
+    bucket_ms: [f64; SLOW_FRAME_BUCKETS.len()],
+    gpu_ms: f64,
+    gpu_samples: usize,
+}
+
+#[derive(Debug)]
+struct SlowFrameSummary {
+    threshold_ms: u32,
+    slow_frames: usize,
+    mean_ms: f64,
+    max_ms: f64,
+    bucket_ms: [f64; SLOW_FRAME_BUCKETS.len()],
+    gpu_ms: Option<f64>,
+}
+
+impl SlowFrameSummary {
+    fn line(&self) -> String {
+        let buckets = SLOW_FRAME_BUCKETS
+            .iter()
+            .zip(self.bucket_ms)
+            .map(|(name, ms)| format!("{name} {:.1} ms", ms / self.slow_frames as f64))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let gpu = self.gpu_ms.map_or_else(|| "n/a".to_string(), |ms| format!("{ms:.1} ms"));
+        format!(
+            "slow frames: 60-frame window, {} at/above {} ms; mean {:.1} ms, max {:.1} ms; {}; GPU sample {}",
+            self.slow_frames, self.threshold_ms, self.mean_ms, self.max_ms, buckets, gpu
+        )
+    }
+}
+
+impl SlowFrameWindow {
+    fn observe(
+        &mut self,
+        frame_ms: f64,
+        buckets: &[f64; SLOW_FRAME_BUCKETS.len()],
+        threshold_ms: u32,
+        gpu_ms: Option<f64>,
+    ) -> Option<SlowFrameSummary> {
+        if threshold_ms == 0 {
+            *self = Self::default();
+            return None;
+        }
+        self.frames += 1;
+        if frame_ms >= f64::from(threshold_ms) {
+            self.slow_frames += 1;
+            self.total_ms += frame_ms;
+            self.max_ms = self.max_ms.max(frame_ms);
+            for (total, secs) in self.bucket_ms.iter_mut().zip(buckets) {
+                *total += secs * 1000.0;
+            }
+            if let Some(ms) = gpu_ms {
+                self.gpu_ms += ms;
+                self.gpu_samples += 1;
+            }
+        }
+        if self.frames < SLOW_FRAME_WINDOW_FRAMES {
+            return None;
+        }
+        let summary = (self.slow_frames > 0).then(|| SlowFrameSummary {
+            threshold_ms,
+            slow_frames: self.slow_frames,
+            mean_ms: self.total_ms / self.slow_frames as f64,
+            max_ms: self.max_ms,
+            bucket_ms: self.bucket_ms,
+            gpu_ms: (self.gpu_samples > 0).then_some(self.gpu_ms / self.gpu_samples as f64),
+        });
+        *self = Self::default();
+        summary
+    }
+}
+
+fn slow_frame_bucket(name: &str) -> usize {
+    if name.contains("render") || name.contains("queue_submit") || name.contains("finish_command_buffer") {
+        5
+    } else if name.contains("phys") || name.contains("collision") {
+        0
+    } else if name.contains("anim") || name.contains("foot") || name.contains("ik") || name.contains("pose") {
+        2
+    } else if name.contains("script") {
+        3
+    } else if name.contains("asset") || name.contains("nif") || name.contains("model") || name.contains("stream") || name.contains("vfs") {
+        4
+    } else if name.contains("nvf_ai")
+        || name.contains("fnv_ai")
+        || name.starts_with("ai::")
+        || name.contains("::ai::")
+        || name.contains("detection")
+        || name.contains("alert")
+        || name.contains("nav")
+        || name.contains("combat")
+        || name.contains("resident")
+    {
+        1
+    } else {
+        6
+    }
+}
+
+fn gpu_elapsed_ms(diagnostics: &DiagnosticsStore) -> Option<f64> {
+    diagnostics.iter().filter(|d| d.path().as_str().ends_with("/elapsed_gpu")).filter_map(|d| d.average()).max_by(f64::total_cmp)
+}
+
+fn take_frame_buckets() -> [f64; SLOW_FRAME_BUCKETS.len()] {
+    std::mem::take(&mut *FRAME_BUCKETS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn report_slow_frames(mut window: ResMut<SlowFrameWindow>, diagnostics: Res<DiagnosticsStore>, mut last: Local<Option<Instant>>) {
+    let threshold = slow_frame_log_ms();
+    if threshold == 0 {
+        *window = SlowFrameWindow::default();
+        *last = None;
+        take_frame_buckets();
+        return;
+    }
+    FRAME.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let buckets = take_frame_buckets();
+    let now = Instant::now();
+    let Some(frame_ms) = last.replace(now).map(|at| now.duration_since(at).as_secs_f64() * 1000.0) else {
+        return;
+    };
+    if let Some(summary) = window.observe(frame_ms, &buckets, threshold, gpu_elapsed_ms(&diagnostics)) {
+        info!("{}", summary.line());
+    }
 }
 
 /// The counts at the start of a window (`report_counts`).
@@ -1186,6 +1388,37 @@ mod tests {
         assert_eq!(span_key("system", f(Some("nvforever::residents::drive"), None)), "residents::drive");
         assert_eq!(span_key("finish_command_buffer", f(None, Some("bevy_pbr::ssao::ssao"))), "finish_command_buffer[ssao::ssao]");
         assert_eq!(span_key("queue_submit", f(None, None)), "queue_submit");
+    }
+
+    #[test]
+    fn slow_frame_buckets_cover_the_requested_subsystems() {
+        assert_eq!(slow_frame_bucket("physics::step"), 0);
+        assert_eq!(slow_frame_bucket("fnv_phys::world::step"), 0);
+        assert_eq!(slow_frame_bucket("detection::update"), 1);
+        assert_eq!(slow_frame_bucket("fnv_ai::apart::update"), 1);
+        assert_eq!(slow_frame_bucket("foot_ik::solve"), 2);
+        assert_eq!(slow_frame_bucket("script::tick"), 3);
+        assert_eq!(slow_frame_bucket("asset::prepare_nif"), 4);
+        assert_eq!(slow_frame_bucket("nvf_assets::model::prepare"), 4);
+        assert_eq!(slow_frame_bucket("finish_command_buffer[bevy_pbr::ssao]"), 5);
+        assert_eq!(slow_frame_bucket("weather::update"), 6);
+    }
+
+    #[test]
+    fn slow_frame_summary_respects_threshold_and_60_frame_window() {
+        let mut window = SlowFrameWindow::default();
+        let buckets = [0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        for _ in 0..SLOW_FRAME_WINDOW_FRAMES - 1 {
+            assert!(window.observe(15.0, &buckets, 17, None).is_none());
+        }
+        let summary = window.observe(20.0, &buckets, 17, Some(7.0)).unwrap();
+        assert_eq!(summary.slow_frames, 1);
+        assert_eq!(summary.mean_ms, 20.0);
+        assert_eq!(summary.bucket_ms[0], 3.0);
+        assert_eq!(summary.gpu_ms, Some(7.0));
+        assert!(summary.line().contains("physics 3.0 ms"));
+        assert!(window.observe(100.0, &buckets, 0, None).is_none());
+        assert_eq!(window.frames, 0);
     }
 
     #[test]

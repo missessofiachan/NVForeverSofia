@@ -343,6 +343,7 @@ fn place(
     let t0 = std::time::Instant::now();
     let ease = 1.0 - (-EASE_RATE * time.delta_secs()).exp();
     let cam = camera.iter().next().map(|g| g.translation());
+    let sim_lod = fnv_sim::custom_tweaks::sofia_sim_lod();
     if let Some(p) = phys.as_deref_mut() {
         p.world.update_queries();
     }
@@ -374,7 +375,7 @@ fn place(
         let parent = parents.get(root).ok().and_then(|p| globals.get(p.parent()).ok()).map_or(Affine3A::IDENTITY, |g| g.affine());
         // Actor space (the root's own frame, z up, skeleton units) to Bevy world.
         let to_world = parent * root_t.compute_affine();
-        let near = cam.is_none_or(|c| c.distance(to_world.translation.into()) <= ACTIVE_RADIUS);
+        let near = cam.is_none_or(|c| crate::sim_lod::foot_ik_in_range(sim_lod, c.distance(to_world.translation.into())));
         let active = settings.enabled && stands && near;
         if stands && !near {
             stats.out[3] += 1;

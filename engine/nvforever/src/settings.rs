@@ -45,6 +45,15 @@ const GROUP_WORLD: &str = "World";
 const GROUP_PICTURE: &str = "Display";
 const GROUP_DEVELOPER: &str = "Debug";
 const GROUP_GRAPHICS: &str = "Graphics";
+const SLOW_FRAME_LOG_CHOICES: &[(&str, u32)] = &[("Off", 0), ("17 ms", 17), ("25 ms", 25), ("33 ms", 33), ("50 ms", 50)];
+
+fn slow_frame_log_choice(name: &str) -> Option<u32> {
+    SLOW_FRAME_LOG_CHOICES.iter().find(|(choice, _)| *choice == name.trim()).map(|(_, ms)| *ms)
+}
+
+fn slow_frame_log_override_status(_: &World) -> Option<&'static str> {
+    crate::profile::slow_frame_log_override_ms().map(|_| "Overridden by --slow-frame-log-ms or NVF_SLOW_FRAME_LOG_MS")
+}
 
 /// The settings switches this run's command line gave (`nvf_play::settings::GivenSwitches`):
 /// the `--name` of each argument, without the `--size` a run taking over a load is given
@@ -491,6 +500,7 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
 
     // Sofia AI Suite — Phase 1: Performance (Distance LOD, Think Budget, Sight Ray Budget)
     const LOD_CHOICES: &[(&str, u32)] = &[("Off", 0), ("Balanced", 1), ("Aggressive", 2)];
+    const SIM_LOD_CHOICES: &[(&str, u32)] = &[("Off", 0), ("Balanced", 1), ("Aggressive", 2)];
     add_choice_list(
         app,
         Setting {
@@ -521,6 +531,42 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             load: |_, name| {
                 let val = LOD_CHOICES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, v)| *v).unwrap_or(1);
                 fnv_sim::custom_tweaks::set_sofia_ai_lod(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-sim-lod",
+            group: GROUP_WORLD,
+            label: "Sofia: Simulation LOD",
+            note: "Throttles distant clutter, gore, Foot IK and actor animation. Off disables the new simulation and animation throttling.",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| SIM_LOD_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::sofia_sim_lod();
+                SIM_LOD_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| (*n).to_string()).unwrap_or_else(|| "Balanced".to_string())
+            },
+            pick: |_, name| {
+                let val = SIM_LOD_CHOICES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, v)| *v).unwrap_or(1);
+                fnv_sim::custom_tweaks::set_sofia_sim_lod(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::sofia_sim_lod();
+                SIM_LOD_CHOICES.iter().find(|(_, v)| *v == cur).map(|(n, _)| (*n).to_string()).unwrap_or_else(|| "Balanced".to_string())
+            },
+            load: |_, name| {
+                let val = SIM_LOD_CHOICES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, v)| *v).unwrap_or(1);
+                fnv_sim::custom_tweaks::set_sofia_sim_lod(val);
                 true
             },
             ask_keep: false,
@@ -2563,6 +2609,48 @@ pub fn register(app: &mut App) {
         );
     }
     register_terrain_wireframe(app);
+    add_choice_list(
+        app,
+        Setting {
+            key: "sofia-slow-frame-log-ms",
+            group: GROUP_DEVELOPER,
+            label: "Slow frame log threshold",
+            note: "Off by default. Logs subsystem timing summaries every 60 frames when frames meet or exceed the threshold.",
+            switches: "--slow-frame-log-ms",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| {
+                let mut names: Vec<String> = SLOW_FRAME_LOG_CHOICES.iter().map(|(name, _)| (*name).to_string()).collect();
+                if let Some(ms) = crate::profile::slow_frame_log_override_ms() {
+                    if !SLOW_FRAME_LOG_CHOICES.iter().any(|(_, choice_ms)| *choice_ms == ms) {
+                        names.push(format!("{ms} ms"));
+                    }
+                }
+                names
+            },
+            chosen: |_| {
+                let active = crate::profile::slow_frame_log_ms();
+                SLOW_FRAME_LOG_CHOICES.iter().find(|(_, ms)| *ms == active).map(|(name, _)| (*name).to_string()).unwrap_or_else(|| format!("{active} ms"))
+            },
+            pick: |_, name| slow_frame_log_choice(name).is_some_and(|ms| {
+                crate::profile::set_slow_frame_log_ms(ms);
+                true
+            }),
+            save: |_| {
+                let configured = crate::profile::configured_slow_frame_log_ms();
+                SLOW_FRAME_LOG_CHOICES.iter().find(|(_, ms)| *ms == configured).map(|(name, _)| (*name).to_string()).unwrap_or_else(|| "Off".to_string())
+            },
+            load: |_, name| slow_frame_log_choice(name).is_some_and(|ms| {
+                crate::profile::set_slow_frame_log_ms(ms);
+                true
+            }),
+            ask_keep: false,
+        },
+    );
+    nvf_play::settings::set_disabled_status(app, "sofia-slow-frame-log-ms", slow_frame_log_override_status);
     if app.world().contains_resource::<FlashlightLook>() {
         register_flashlight(app);
     }

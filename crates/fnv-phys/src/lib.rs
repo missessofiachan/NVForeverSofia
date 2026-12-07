@@ -51,6 +51,7 @@ pub mod ragdoll;
 pub mod script;
 pub mod step_cores;
 pub mod swim;
+pub mod sim_lod;
 mod tapered_cylinder;
 pub mod terrain;
 pub mod water;

@@ -57,6 +57,8 @@ texpresso = { version = "2.0.2", default-features = false }
 # File and line numbers in backtraces, for the crash reports (engine/nvforever/src/crash.rs):
 # line tables only, no variable info, so the optimised code is unchanged.
 debug = "line-tables-only"
+lto = "thin"
+codegen-units = 1
 
 # For iterating and smoke runs (#1956): release with incremental compilation, in its own
 # folder (target/release-quick), so it never invalidates target/release. `cargo quick` (../.cargo/
@@ -68,6 +70,8 @@ debug = "line-tables-only"
 [profile.release-quick]
 inherits = "release"
 incremental = true
+lto = false
+codegen-units = 16
 
 [profile.dev]
 opt-level = 1

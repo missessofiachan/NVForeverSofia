@@ -150,11 +150,13 @@ gameplay, not to assume they will.
    are GPU-bound, CPU parallelism or AVX2 may not improve FPS; if CPU-bound, GPU
    optimization may not help. Storage or memory changes matter only when their timings
    correlate with frame-time stalls.
-2. **Try parallel work where inputs are independent.** Candidate workloads include LOS
-   batches and read-only tactical candidate scoring. Gather stable inputs on the main thread,
-   compute in parallel, and apply results serially in stable actor/request order. Compare
-   against the serial path at multiple batch sizes; small batches should remain serial to
-   avoid dispatch overhead. Check result parity and determinism at different worker counts.
+2. **Parallel work where inputs are independent.** The LOS and hostility workloads are
+   already parallelized: `detection.rs` dispatches LOS at 32 rays (chunks of 16) and
+   read-only hostility queries at 256 pairs (chunks of 256), gathering stable inputs and
+   applying results serially. Actor animation also uses chunked compute with serial apply
+   (`locomotion.rs`). The thresholds are engineering choices, not measured optima. Verify
+   parity and determinism, then compare worker counts and batch sizes; small batches should
+   stay serial to avoid dispatch overhead.
 3. **Evaluate SIMD only in measured numeric hot loops.** AVX2 is 256-bit SIMD on supported
    x86 CPUs. First inspect compiler output or benchmark an existing library/kernel; only
    consider explicit SIMD for dense, regular arithmetic such as batches of distances or
@@ -168,10 +170,12 @@ gameplay, not to assume they will.
    dispatch overhead and scaling are visible. Keep a change only when the improvement is
    repeatable and exceeds measurement noise without correctness or determinism regressions.
 
-- [hypothesis] Parallel LOS/tactical work is most promising when there are enough independent
-  requests and the main thread is CPU-bound. SIMD/AVX2 has a narrower opportunity and should
-  follow evidence of a vectorizable numeric hotspot. No FPS gain is currently measured or
-  predicted numerically.
+- [observed: `engine/nvforever/src/detection.rs` and `locomotion.rs`] Shared-pool LOS,
+  hostility, and animation work is present. The new serial/parallel LOS test is blocked
+  before execution by the unrelated `discord_rpc.rs` test-harness error, and no FPS gain is
+  measured. [hypothesis] Parallel work helps only when enough independent requests exist and
+  the main thread is CPU-bound. SIMD/AVX2 has a narrower opportunity and should follow
+  evidence of a vectorizable numeric hotspot.
 - [not yet verified] Rapier's current `parallel` and `enhanced-determinism` configuration
   does not establish that its SIMD feature is compatible or enabled. Check the vendored
   feature definitions, determinism tests, and supported CPUs before proposing that change.
@@ -189,7 +193,9 @@ gameplay, not to assume they will.
   `nvf-play`, and focused profile unit tests remain blocked by the unrelated
   `discord_rpc.rs` test-harness compile error. The current implementation status, exact check
   results, and remaining phases are tracked in
-  [performance-progress.md](./performance-progress.md). Simulation LOD, AI/LOS parallelism,
-  persistent physics BVH cache, movement-invalidated LOS cache, Prepared-NIF cache, and
-  Parsed ESM cache remain follow-up work. Their performance gains must be measured rather
-  than inferred from the presence of a cache or optimization.
+  [performance-progress.md](./performance-progress.md). Phase 3 simulation/animation LOD is
+  implemented with focused physics tests; its engine checks and in-game performance
+  measurement are tracked there. AI/LOS parallelism is present but its new parity test and
+  performance validation remain outstanding. Persistent physics BVH, movement-invalidated
+  LOS, Prepared-NIF, and parsed ESM caches remain follow-up work. Their performance gains
+  must be measured rather than inferred from an optimization.
