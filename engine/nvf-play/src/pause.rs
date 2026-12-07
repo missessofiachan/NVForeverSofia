@@ -6094,12 +6094,8 @@ fn drawn_now(world: &mut World) -> Drawn {
         cache_cancellable: cache_ui.is_some_and(|ui| ui.cancellable),
         under_main: main.is_some(),
         mod_window: page == Page::Mods && world.get_resource::<crate::tiles::mods::ModsPage>().is_some_and(|m| m.mcm_open),
-        pause_overlay: page == Page::Main
-            && main.is_none()
-            && world
-                .get_resource::<crate::script::ScriptState>()
-                .and_then(|s| s.rt.as_ref())
-                .is_some_and(|rt| crate::tiles::mods::pause_overlay_active(&rt.game.ui_tree)),
+        // shortcut: upstream #6577 hides the native pause column when StartMenu's main_container/_enabled == 0, which blanks the pause menu on some mod setups.
+        pause_overlay: false,
         column: main.unwrap_or_else(|| {
             let tweaks = world.get_resource::<crate::tweaks::TweakSettings>();
             let console_on = tweaks.is_some_and(|t| t.help_is_console);
