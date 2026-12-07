@@ -225,3 +225,11 @@ Desktop builds automatically publish live Rich Presence to Discord (when running
 - **Details:** `{name} • Lv. {level} • {hp}% HP • {weapon}` (or `In Menus` before a save is loaded)
 - **State:** `{spot} ({wasteland})` — interior cell name, exterior cell name, or nearest map marker alongside the current worldspace (supports TTW worldspaces such as Mojave Wasteland and Capital Wasteland)
 - **Timestamps:** elapsed session time
+
+## Expanded Worldspace Maps (Nova Arizona, TTW, etc.)
+
+Worldspace expansions that extend the Pip-Boy World Map (such as *Nova Arizona* or *TTW Fallout 3 Anniversary - DC*) work automatically:
+
+- `world_map` falls back through earlier `WRLD` overrides in load order if a patch omits `ICON` or `MNAM`.
+- Runtime `SetWorldspaceMapBounds` calls (e.g. from `NVSE/Plugins/Scripts/ln_*.txt`) are applied directly to the Pip-Boy World Map.
+- **Note:** Disable any standalone world-map texture replacers so the expansion's `wasteland_nv_2048_no_map.dds` wins in the VFS.
