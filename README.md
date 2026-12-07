@@ -124,6 +124,7 @@ Custom Linux mod-manager integration, world/combat/gunplay/stealth overhauls, pe
 Inspect and manage NVForever's persistent disk caches (all stored under NVForever's own cache folder, never in `Data`):
 - **Launcher:** `Game folder → CACHE` — shows total and per-cache sizes for **Navmesh**, **Physics**, **ESM Index**, **Prepared NIFs**, **Shaders & Pipelines**, and **World LOD**, with per-cache **Clear** buttons plus **Build Navmesh Cache** / **Cancel**.
 - **In-Game:** `Pause Menu → Settings → Cache` — displays the on-disk size breakdown for all caches alongside Navmesh cache build/clear/cancel controls.
+- **Code references:** [navmesh cache](crates/fnv-nav/src/cache.rs), [cooked physics cache](crates/fnv-phys/src/cache.rs), [ESM index cache](crates/fnv-esm/src/cache.rs), [prepared-NIF cache](crates/fnv-nif/src/cache.rs), [cache layout](crates/fnv-install/src/lib.rs), [launcher cache UI](crates/nvf-launcher/src/app.rs).
 
 > **Note:** Reusing disk caches can shorten startup, streaming, or navigation-graph builds, but they are **not** a general steady-state FPS guarantee. *(See [docs/design/navmesh.md](docs/design/navmesh.md) §1.)*
 
@@ -203,6 +204,7 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 
 - Native `--amethyst` CLI flag (optionally paired with `--profile "<Name>"`) auto-detects Amethyst Mod Manager (Flatpak or native Linux), reads `games/Fallout New Vegas/paths.json` (`staging_path` & `game_path`), and picks up `last_profile` from `amethyst.ini`.
 - Relaxed `plugins.txt` parsing supports Amethyst's headerless `plugins.txt` and case-insensitive `default` profile lookup.
+- **Code references:** [install & Amethyst detection](crates/fnv-install/src/lib.rs), [CLI wiring](engine/nvforever/src/main.rs).
 
 ### Gameplay, Gunplay, Stealth, AI & Controls
 
@@ -301,12 +303,13 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 
 </details>
 
+**Code references:** [tweak atomics & AI state](crates/fnv-sim/src/custom_tweaks.rs), [stealth system](crates/fnv-sim/src/sofia_stealth.rs), [tactical AI](crates/fnv-ai/src/alert.rs), [detection & LOS](engine/nvforever/src/detection.rs), [settings layout](crates/nvf-settings-layout/src/lib.rs), [settings registration](engine/nvforever/src/settings.rs).
+
 ### Sofia Sound (Headphone HRTF)
 
 Live-toggleable binaural headphone spatialization under **Pause Menu → Settings → Audio → Sofia Sound → Sofia: Headphone HRTF** (`sofia-hrtf`, default `Off`):
 - **Binaural cues:** Zero-allocation audio-thread `HrtfStage` with Woodworth ITD fractional-sample delay, far-ear head-shadow low-pass filtering (ILD), rear pinna high-frequency shading for front/back separation, and subtle elevation tilt.
-- **Occlusion integration:** Runs after upstream's wall-occlusion muffle (`pan.muffle()`) so sounds behind walls are both muffled and spatially localized on headphones.
-- **Pass-through when Off:** Bit-identical to standard stereo panning when disabled.
+- **Compatibility:** Chains cleanly after upstream NVForever's built-in wall-occlusion muffle (`pan.muffle()`), and is bit-identical to standard stereo panning when `Off`.
 - **Code references:** [HRTF toggle atomic](crates/fnv-sim/src/custom_tweaks.rs), [Audio › Sofia Sound layout](crates/nvf-settings-layout/src/lib.rs), [settings registration](engine/nvforever/src/settings.rs), [binaural DSP & unit test](engine/nvf-play/src/sfx.rs).
 
 ### Discord Rich Presence
@@ -323,10 +326,11 @@ Worldspace expansions that extend the Pip-Boy World Map (such as *Nova Arizona* 
 - `world_map` falls back through earlier `WRLD` overrides in load order if a patch omits `ICON` or `MNAM`.
 - Runtime `SetWorldspaceMapBounds` calls (e.g., from `NVSE/Plugins/Scripts/ln_*.txt`) apply directly to the Pip-Boy World Map.
 - **Note:** Disable standalone world-map texture replacers so the expansion's `wasteland_nv_2048_no_map.dds` wins in the VFS.
+- **Code references:** [world map](engine/nvf-play/src/pipboy/world_map.rs).
 
 ### Native Linux Build & Install
 
-Compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-core Core Ultra 7 265K / 32GB RAM / RTX 4080 Super) using `nightly`, `sccache`, and `clang` + `mold` inside the `fedora` distrobox, installing to `/var/mnt/nvme-game-1/nvfor/`:
+Compile release binaries tuned for your local CPU (`-C target-cpu=native`, 20-core Core Ultra 7 265K / 32GB RAM / RTX 4080 Super) using `nightly`, `sccache`, and `clang` + `mold` inside the `fedora` distrobox, installing to `/var/mnt/nvme-game-1/nvfor/` ([build-and-install.sh](build-and-install.sh)):
 
 ```bash
 ./build-and-install.sh
