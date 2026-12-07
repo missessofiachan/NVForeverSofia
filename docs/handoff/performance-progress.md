@@ -351,9 +351,13 @@ keep the dependency order and never mark work done before its checks pass.
   `JOBS=8 ./build-and-install.sh --instrumented` run passed and installed all four binaries
   to `/var/mnt/nvme-game-1/nvfor`; the installed `nvforever` matches
   `engine/target-profile/release/nvforever` by SHA-256. No gameplay profile has been captured
-  yet. Launch a representative scene with `NVF_PLAY_TEST_PROFILE=120` and record frame/span
-  output plus the ESM `cold_parse_ms`/`warm_cache_ms` lines. [observed: current session,
-  2026-12-07] Session todo: `profile-gameplay-capture`.
+  yet. The executable helper
+  `/var/mnt/nvme-game-1/nvfor/nvforever-amethyst-profile.sh` now defaults to
+  `NVF_PLAY_TEST_PROFILE=120`, forwards options to the existing Amethyst launcher, and
+  enables its timestamped log. Run it with `--data "<Fallout New Vegas>/Data"`; record the
+  frame/span output and ESM `cold_parse_ms`/`warm_cache_ms` lines. Override the duration with
+  `NVF_PLAY_TEST_PROFILE=<seconds>`. [observed: current session, 2026-12-07]
+  Session todo: `profile-gameplay-capture`.
 - [ ] **Final README and results report** — report exact changes and checks; state measured
   FPS/frame-time results only and document unmeasured limits. Session todo:
   `performance-readme-results`.
