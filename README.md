@@ -168,15 +168,15 @@ physics work, but actual FPS gains depend on the scene and hardware and have not
 measured in-game. Release retains Rust's default unwind behavior because the engine and
 supporting crates use `catch_unwind`. [documented: [engine body handling](engine/nvforever/src/body_weapons.rs), [DLSS handling](crates/nvf-dlss-files/src/download/mod.rs)]
 
-Optional slow-frame diagnostics are available under **Pause Menu → Settings → Debug**.
+Optional slow-frame diagnostics are available under **Pause Menu → Settings → Gameplay → Sofia Performance** (`sofia-slow-frame-log-ms`).
 They are off by default; choose a threshold or start with `--slow-frame-log-ms 17`
 (`NVF_SLOW_FRAME_LOG_MS=17`) to log a summary every 60 frames. The summary attributes
 Bevy system-span time to physics, AI/detection, animation/foot IK, script tick, asset
 streaming and render/GPU sync. GPU time is included only when renderer diagnostics provide
 a sample; these timings identify likely hotspots and do not themselves establish an FPS
-gain. [documented: [profile span collection](engine/nvforever/src/profile.rs), [settings](engine/nvforever/src/settings.rs)]
+gain. [documented: [profile span collection](engine/nvforever/src/profile.rs), [settings](engine/nvforever/src/settings.rs), [settings layout](crates/nvf-settings-layout/src/lib.rs)]
 
-**Gameplay → Sofia AI Suite → Sofia: Simulation LOD** offers Off, Balanced, and Aggressive
+**Gameplay → Sofia Performance → Sofia: Simulation LOD** offers Off, Balanced, and Aggressive
 modes. The modes reduce distant actor-animation and Foot IK work, shorten distant ragdoll
 awake limits, and gradually settle distant clutter and gore; held bodies, projectiles, and
 submerged bodies are excluded from physics LOD. Actors in combat, dialogue, scripted layers,
@@ -301,12 +301,21 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 
 </details>
 
+### Sofia Sound (Headphone HRTF)
+
+Live-toggleable binaural headphone spatialization under **Pause Menu → Settings → Audio → Sofia Sound → Sofia: Headphone HRTF** (`sofia-hrtf`, default `Off`):
+- **Binaural cues:** Zero-allocation audio-thread `HrtfStage` with Woodworth ITD fractional-sample delay, far-ear head-shadow low-pass filtering (ILD), rear pinna high-frequency shading for front/back separation, and subtle elevation tilt.
+- **Occlusion integration:** Runs after upstream's wall-occlusion muffle (`pan.muffle()`) so sounds behind walls are both muffled and spatially localized on headphones.
+- **Pass-through when Off:** Bit-identical to standard stereo panning when disabled.
+- **Code references:** [HRTF toggle atomic](crates/fnv-sim/src/custom_tweaks.rs), [Audio › Sofia Sound layout](crates/nvf-settings-layout/src/lib.rs), [settings registration](engine/nvforever/src/settings.rs), [binaural DSP & unit test](engine/nvf-play/src/sfx.rs).
+
 ### Discord Rich Presence
 
 Desktop builds automatically publish live Rich Presence to Discord when running locally:
 - **Details:** `{name} • Lv. {level} • {hp}% HP • {weapon}` *(or `In Menus` before a save is loaded)*
 - **State:** `{spot} ({wasteland})` — interior cell, exterior cell, or nearest map marker with the active worldspace (supports TTW worldspaces such as Mojave Wasteland and Capital Wasteland)
 - **Timestamps:** Elapsed session time
+- **Non-blocking IPC & cached markers:** Discord IPC (`connect` / `set_activity`) runs on a dedicated `discord-rpc` background thread via `mpsc::sync_channel(1)`, and worldspace map markers are cached once per worldspace instead of scanning all placed refs every 5 seconds. [documented: [Discord RPC](engine/nvforever/src/discord_rpc.rs)]
 
 ### Expanded Worldspace Maps (Nova Arizona, TTW, etc.)
 
