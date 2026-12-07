@@ -1073,3 +1073,13 @@ pub fn tactical_ai_approach() -> bool {
 pub fn set_tactical_ai_approach(on: bool) {
     SOFIA_TACTICAL_APPROACH.store(on, Ordering::Relaxed);
 }
+
+static SOFIA_HRTF: AtomicBool = AtomicBool::new(false);
+
+pub fn sofia_hrtf() -> bool {
+    SOFIA_HRTF.load(Ordering::Relaxed)
+}
+
+pub fn set_sofia_hrtf(on: bool) {
+    SOFIA_HRTF.store(on, Ordering::Relaxed);
+}

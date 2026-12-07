@@ -381,6 +381,22 @@ pub fn heard_gain(s: &Sound, eye: [f32; 3], second: Option<&SecondListener>, at:
     heard_by(eye, second, at, |d| distance_gain(s, d))
 }
 
+/// Listener-relative unit direction `[side, forward, up]` of a sound at `at` heard from
+/// `eye` facing compass `heading` (radians, 0 north, π/2 east; game space, z up).
+/// `side` is +1 right / -1 left, `forward` is +1 front / -1 behind, `up` is +1 above / -1 below.
+pub fn pan_dir(eye: [f32; 3], heading: f32, at: [f32; 3]) -> [f32; 3] {
+    let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if len < 1.0 || !len.is_finite() || !heading.is_finite() {
+        return [0.0, 1.0, 0.0];
+    }
+    let (sh, ch) = heading.sin_cos();
+    let side = ((d[0] * ch - d[1] * sh) / len).clamp(-1.0, 1.0);
+    let forward = ((d[0] * sh + d[1] * ch) / len).clamp(-1.0, 1.0);
+    let up = (d[2] / len).clamp(-1.0, 1.0);
+    [side, forward, up]
+}
+
 /// The left and right gains ([`pan_gains`]) of a sound at `at` for the nearer listener:
 /// the player (`eye`, `heading`), or the [`SecondListener`] when it is nearer.
 pub fn heard_pan(eye: [f32; 3], heading: f32, second: Option<&SecondListener>, at: [f32; 3]) -> [f32; 2] {
@@ -390,14 +406,28 @@ pub fn heard_pan(eye: [f32; 3], heading: f32, second: Option<&SecondListener>, a
     }
 }
 
-/// Left and right gains shared with the audio thread while a sound plays: the targets
-/// the main thread sets; the sound eases to them ([`PanEase`]).
+/// Listener-relative unit direction ([`pan_dir`]) of a sound at `at` for the nearer listener.
+pub fn heard_dir(eye: [f32; 3], heading: f32, second: Option<&SecondListener>, at: [f32; 3]) -> [f32; 3] {
+    match SecondListener::ear(second) {
+        Some(e) if eye_distance(e.eye, at) < eye_distance(eye, at) => pan_dir(e.eye, e.heading, at),
+        _ => pan_dir(eye, heading, at),
+    }
+}
+
+/// Left and right gains + listener-relative 3D direction shared with the audio thread while
+/// a sound plays: the targets the main thread sets; the sound eases to them ([`PanEase`]).
 #[derive(Clone, Debug)]
-pub struct Pan(Arc<[AtomicU32; 2]>);
+pub struct Pan(Arc<[AtomicU32; 5]>);
 
 impl Pan {
     pub fn new(gains: [f32; 2]) -> Pan {
-        Pan(Arc::new([AtomicU32::new(gains[0].to_bits()), AtomicU32::new(gains[1].to_bits())]))
+        Pan(Arc::new([
+            AtomicU32::new(gains[0].to_bits()),
+            AtomicU32::new(gains[1].to_bits()),
+            AtomicU32::new(0.0f32.to_bits()),
+            AtomicU32::new(1.0f32.to_bits()),
+            AtomicU32::new(0.0f32.to_bits()),
+        ]))
     }
 
     pub fn set(&self, gains: [f32; 2]) {
@@ -407,6 +437,20 @@ impl Pan {
 
     pub fn get(&self) -> [f32; 2] {
         [f32::from_bits(self.0[0].load(Ordering::Relaxed)), f32::from_bits(self.0[1].load(Ordering::Relaxed))]
+    }
+
+    pub fn set_dir(&self, dir: [f32; 3]) {
+        self.0[2].store(dir[0].to_bits(), Ordering::Relaxed);
+        self.0[3].store(dir[1].to_bits(), Ordering::Relaxed);
+        self.0[4].store(dir[2].to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn dir(&self) -> [f32; 3] {
+        [
+            f32::from_bits(self.0[2].load(Ordering::Relaxed)),
+            f32::from_bits(self.0[3].load(Ordering::Relaxed)),
+            f32::from_bits(self.0[4].load(Ordering::Relaxed)),
+        ]
     }
 }
 
@@ -422,7 +466,11 @@ impl SoundAt {
     /// centred without a player).
     pub fn new(at: [f32; 3], player: Option<&Player>, second: Option<&SecondListener>) -> SoundAt {
         let gains = player.map_or([1.0, 1.0], |p| heard_pan(p.eye(), p.heading, second, at));
-        SoundAt { at, pan: Pan::new(gains) }
+        let pan = Pan::new(gains);
+        if let Some(p) = player {
+            pan.set_dir(heard_dir(p.eye(), p.heading, second, at));
+        }
+        SoundAt { at, pan }
     }
 }
 
@@ -438,15 +486,102 @@ pub const PAN_EASE: Duration = Duration::from_millis(20);
 /// toward its target by at most `step` (a whole unit over [`PAN_EASE`] at the source's
 /// rate); one pair for both channels of a frame. A target that is not a number leaves
 /// its gain where it is (centred, 1, before the first frame). Nothing allocated, no lock.
+/// Zero-allocation binaural headphone spatializer (Woodworth ITD delay + far-ear head
+/// shadow low-pass + rear pinna high-frequency cue + subtle elevation tilt).
+#[derive(Clone, Debug)]
+struct HrtfStage {
+    rate: f32,
+    dir: Option<[f32; 3]>,
+    ring: [f32; 64],
+    write: usize,
+    lp_l: f32,
+    lp_r: f32,
+}
+
+impl HrtfStage {
+    fn new(rate: u32) -> Self {
+        Self { rate: rate.max(1) as f32, dir: None, ring: [0.0; 64], write: 0, lp_l: 0.0, lp_r: 0.0 }
+    }
+
+    fn process(&mut self, sample: f32, target: [f32; 3], step: f32) -> (f32, f32) {
+        let dir = match self.dir {
+            None => target.map(|t| if t.is_finite() { t } else { 0.0 }),
+            Some(cur) => [0, 1, 2].map(|i| {
+                if target[i].is_finite() {
+                    cur[i] + (target[i] - cur[i]).clamp(-step, step)
+                } else {
+                    cur[i]
+                }
+            }),
+        };
+        self.dir = Some(dir);
+
+        let side = dir[0].clamp(-1.0, 1.0);
+        let forward = dir[1].clamp(-1.0, 1.0);
+        let up = dir[2].clamp(-1.0, 1.0);
+
+        // Write mono sample into fixed ring buffer for fractional ITD delay.
+        self.ring[self.write] = sample;
+        let read_delayed = |delay_samples: f32| -> f32 {
+            let d = delay_samples.clamp(0.0, 62.0);
+            let i0 = d.floor() as usize;
+            let frac = d - i0 as f32;
+            let p0 = (self.write + 64 - i0) & 63;
+            let p1 = (p0 + 63) & 63;
+            self.ring[p0] * (1.0 - frac) + self.ring[p1] * frac
+        };
+
+        // Woodworth ITD: (a / c) * (theta + sin(theta)), a = 0.0875 m, c = 343 m/s.
+        let abs_side = side.abs();
+        let theta = abs_side.asin();
+        let itd_samples = (0.0875 / 343.0) * (theta + abs_side) * self.rate;
+        let (delay_l, delay_r) = if side >= 0.0 { (itd_samples, 0.0) } else { (0.0, itd_samples) };
+
+        let raw_l = read_delayed(delay_l);
+        let raw_r = read_delayed(delay_r);
+        self.write = (self.write + 1) & 63;
+
+        // Far-ear head shadow + rear pinna shading (1-pole low-pass).
+        // Rear factor (0 in front, 1 directly behind) gently rolls off highs on both ears.
+        let rear = (-forward).max(0.0);
+        let shadow_l = side.max(0.0);
+        let shadow_r = (-side).max(0.0);
+
+        let alpha_for = |shadow: f32| -> f32 {
+            // Cutoff from ~18 kHz (open) down to ~1.6 kHz (full head shadow), plus rear pinna roll-off.
+            let shadow_hz = 18_000.0 * (1.6 / 18.0f32).powf(shadow);
+            let rear_hz = 18_000.0 * (3.8 / 18.0f32).powf(rear);
+            let elev_scale = 1.0 + 0.12 * up;
+            let fc = (shadow_hz.min(rear_hz) * elev_scale).clamp(1_200.0, self.rate * 0.45);
+            let rc = 1.0 / (std::f32::consts::TAU * fc);
+            let dt = 1.0 / self.rate;
+            (dt / (rc + dt)).clamp(0.02, 1.0)
+        };
+
+        let a_l = alpha_for(shadow_l);
+        let a_r = alpha_for(shadow_r);
+        self.lp_l += a_l * (raw_l - self.lp_l);
+        self.lp_r += a_r * (raw_r - self.lp_r);
+
+        // Natural ILD gain + slight rear attenuation for crisp front/back separation.
+        let rear_gain = 1.0 - 0.12 * rear;
+        let gain_l = (1.0 - 0.42 * shadow_l) * rear_gain;
+        let gain_r = (1.0 - 0.42 * shadow_r) * rear_gain;
+
+        (self.lp_l * gain_l, self.lp_r * gain_r)
+    }
+}
+
 #[derive(Clone, Debug)]
 struct PanEase {
     now: Option<[f32; 2]>,
     step: f32,
+    hrtf: HrtfStage,
 }
 
 impl PanEase {
     fn new(rate: u32) -> PanEase {
-        PanEase { now: None, step: 1.0 / (rate.max(1) as f32 * PAN_EASE.as_secs_f32()) }
+        PanEase { now: None, step: 1.0 / (rate.max(1) as f32 * PAN_EASE.as_secs_f32()), hrtf: HrtfStage::new(rate) }
     }
 
     /// The gains of the next frame, for `target`.
@@ -476,6 +611,9 @@ fn pan_frame(frame: impl Iterator<Item = Sample>, channels: usize, pan: &Pan, ea
     let mut m = sum / channels.max(1) as f32;
     if let Some(f) = filter {
         m = f.run(m);
+    }
+    if fnv_sim::custom_tweaks::sofia_hrtf() {
+        return Some(ease.hrtf.process(m, pan.dir(), ease.step));
     }
     let [l, r] = ease.next(pan.get());
     Some((m * l, m * r))
@@ -2069,6 +2207,7 @@ pub fn pan_sounds(player: Option<Res<Player>>, second: Option<Res<SecondListener
     let (eye, heading, second) = (p.eye(), p.heading, second.as_deref());
     for s in &sounds {
         s.pan.set(heard_pan(eye, heading, second, s.at));
+        s.pan.set_dir(heard_dir(eye, heading, second, s.at));
     }
 }
 
@@ -3944,5 +4083,27 @@ mod tests {
         let picked = pick_file(&mut sfx, &vfs, "fx\\takes").unwrap();
         assert!(picked.starts_with("sound\\fx\\takes\\"), "{picked}");
         assert_eq!(pick_file(&mut sfx, &vfs, "fx\\nothing"), None);
+    }
+
+    #[test]
+    fn hrtf_binaural_cues_delay_far_ear_and_shade_rear() {
+        // Sound directly to the right (+1 side): right ear leads immediately, left ear is delayed & softer.
+        let mut right = HrtfStage::new(48_000);
+        let (l0, r0) = right.process(1.0, [1.0, 0.0, 0.0], 1.0);
+        assert!(r0 > 0.5 && l0.abs() < 1e-6, "right ear should lead: l0={l0}, r0={r0}");
+        let mut peak_l = 0.0f32;
+        for _ in 0..48 {
+            let (l, _) = right.process(0.0, [1.0, 0.0, 0.0], 1.0);
+            peak_l = peak_l.max(l);
+        }
+        assert!(peak_l > 0.01 && peak_l < r0, "left ear should receive delayed, head-shadowed impulse: peak_l={peak_l}, r0={r0}");
+
+        // Sound behind (-1 forward) should attenuate high-frequency impulse more than sound in front (+1 forward).
+        let mut front = HrtfStage::new(48_000);
+        let mut rear = HrtfStage::new(48_000);
+        let (fl, fr) = front.process(1.0, [0.0, 1.0, 0.0], 1.0);
+        let (rl, rr) = rear.process(1.0, [0.0, -1.0, 0.0], 1.0);
+        assert!((fl - fr).abs() < 1e-6 && (rl - rr).abs() < 1e-6, "center front/back should stay balanced");
+        assert!(rl < fl, "rear pinna cue should attenuate high-frequency impulse: rear={rl}, front={fl}");
     }
 }

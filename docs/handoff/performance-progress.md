@@ -293,19 +293,20 @@ keep the dependency order and never mark work done before its checks pass.
   `fnv-sim` test/clippy failures are recorded above; in-game behavior/performance remains
   unmeasured. Session todo:
   `phase3-simulation-lod`.
-- [ ] **Phase 4: deterministic AI/LOS parallelism** — existing pool paths confirmed and a
-  serial/parallel LOS parity test added; test execution and strict clippy are blocked by
-  unrelated baseline errors recorded above. Session todo:
-  `phase4-ai-los-parallelization` (blocked).
+- [x] **Phase 4: deterministic AI/LOS parallelism** — existing pool paths confirmed and
+  `detection::tests::parallel_sight_batch_matches_serial_answers_in_input_order` (10/10
+  `detection::tests::`) passed after fixing the `discord_rpc.rs:305` `format_presence`
+  test-harness arg count. Session todo: `phase4-ai-los-parallelization` (done).
 - [x] **Phase 5: cooked physics cache and cell retention** — bounded strong retention and
   persistent cooked-TriMesh caching are implemented and covered by focused tests; the
   production checks pass. Engine-wide tests/clippy have unrelated blockers recorded above.
   Commit before advancing; no performance gain has been measured. Session
   todo: `phase5-physics-bvh-cache`.
-- [ ] **Phase 6: short-TTL LOS cache** — existing observer/target reuse, movement checks,
-  recast fairness, ray budget, and diagnostic parity mode are documented above. The
-  focused test is blocked by the existing `discord_rpc.rs:305` test-harness compile error;
-  no duplicate implementation is planned. Session todo: `physics-los-cache` (blocked).
+- [x] **Phase 6: short-TTL LOS cache** — existing observer/target reuse, movement checks,
+  recast fairness, ray budget, and diagnostic parity mode verified; all 10 `detection::tests::`
+  (including `a_big_battle_casts_only_each_fighters_target_whatever_the_budget` and
+  `parallel_sight_batch_matches_serial_answers_in_input_order`) passed. Session todo:
+  `physics-los-cache` (done).
 - [x] **Phase 7: Prepared-NIF cache** — `crates/fnv-nif/src/cache.rs` implements a
   versioned, FNV-1a checksummed binary disk cache for `(NifFile, Decoded)` keyed by VFS
   source metadata (loose file or BSA archive path/size/mtime + normalized entry path).

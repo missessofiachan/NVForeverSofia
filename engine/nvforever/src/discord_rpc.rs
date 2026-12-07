@@ -10,7 +10,7 @@ pub struct DiscordRpcPlugin;
 impl Plugin for DiscordRpcPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(not(target_os = "android"))]
-        app.insert_non_send(desktop::RpcState::new())
+        app.insert_resource(desktop::RpcState::new())
             .add_systems(Update, desktop::update);
         #[cfg(target_os = "android")]
         let _ = app;
@@ -23,18 +23,19 @@ mod desktop {
     use bevy::prelude::*;
     use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
     use fnv_sim::FormId;
+    use std::sync::mpsc::{self, SyncSender};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     const POLL_INTERVAL: Duration = Duration::from_secs(5);
     const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 
+    #[derive(Resource)]
     pub struct RpcState {
-        client: Option<DiscordIpcClient>,
-        connected: bool,
+        tx: SyncSender<(String, String)>,
         last_poll: Instant,
-        last_attempt: Instant,
-        started_at: i64,
         last_sent: Option<(String, String)>,
+        // Cached map markers for the current worldspace so we don't scan all placed refs every 5s.
+        marker_cache: Option<(u32, Vec<(f32, f32, String)>)>,
     }
 
     impl RpcState {
@@ -44,62 +45,76 @@ mod desktop {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
+            let (tx, rx) = mpsc::sync_channel::<(String, String)>(1);
+            let _ = std::thread::Builder::new()
+                .name("discord-rpc".into())
+                .spawn(move || ipc_worker(rx, started_at));
             Self {
-                client: None,
-                connected: false,
+                tx,
                 last_poll: now - POLL_INTERVAL,
-                last_attempt: now - RETRY_INTERVAL,
-                started_at,
                 last_sent: None,
-            }
-        }
-
-        fn ensure_connected(&mut self) -> bool {
-            if self.connected {
-                return true;
-            }
-            if self.last_attempt.elapsed() < RETRY_INTERVAL {
-                return false;
-            }
-            self.last_attempt = Instant::now();
-            let mut client = match DiscordIpcClient::new(APP_ID) {
-                Ok(c) => c,
-                Err(_) => return false,
-            };
-            if client.connect().is_ok() {
-                self.client = Some(client);
-                self.connected = true;
-                true
-            } else {
-                false
+                marker_cache: None,
             }
         }
     }
 
-    fn nearest_marker_name(g: &fnv_game::Game<'_>, world_id: u32, x: f32, y: f32) -> Option<String> {
+    fn ipc_worker(rx: mpsc::Receiver<(String, String)>, started_at: i64) {
+        let mut client: Option<DiscordIpcClient> = None;
+        let mut last_attempt = Instant::now() - RETRY_INTERVAL;
+        while let Ok((details, state)) = rx.recv() {
+            if client.is_none() {
+                if last_attempt.elapsed() < RETRY_INTERVAL {
+                    continue;
+                }
+                last_attempt = Instant::now();
+                if let Ok(mut c) = DiscordIpcClient::new(APP_ID) {
+                    if c.connect().is_ok() {
+                        client = Some(c);
+                    }
+                }
+            }
+            if let Some(c) = client.as_mut() {
+                let act = activity::Activity::new()
+                    .details(&details)
+                    .state(&state)
+                    .timestamps(activity::Timestamps::new().start(started_at));
+                if c.set_activity(act).is_err() {
+                    client = None;
+                }
+            }
+        }
+    }
+
+    fn collect_world_markers(g: &fnv_game::Game<'_>, world_id: u32) -> Vec<(f32, f32, String)> {
         let placed = g.world.placed;
         let world_fid = FormId(world_id);
-        let best = placed
+        placed
             .refs
             .iter()
             .filter(|(_, m)| {
                 m.map_marker.is_some()
                     && m.cell.and_then(|c| placed.world_of(c)) == Some(world_fid)
             })
-            .filter(|(&id, _)| {
-                g.gaps.marker_names.contains_key(&id) || g.data.full_names.contains_key(&id)
+            .filter_map(|(id, m)| {
+                let name = g
+                    .gaps
+                    .marker_names
+                    .get(id)
+                    .or_else(|| g.data.full_names.get(id))?;
+                Some((m.pos[0], m.pos[1], name.clone()))
             })
-            .min_by(|(_, a), (_, b)| {
-                let da = (a.pos[0] - x).hypot(a.pos[1] - y);
-                let db = (b.pos[0] - x).hypot(b.pos[1] - y);
+            .collect()
+    }
+
+    fn nearest_cached_marker(markers: &[(f32, f32, String)], x: f32, y: f32) -> Option<String> {
+        markers
+            .iter()
+            .min_by(|a, b| {
+                let da = (a.0 - x).hypot(a.1 - y);
+                let db = (b.0 - x).hypot(b.1 - y);
                 da.total_cmp(&db)
-            })?
-            .0;
-        g.gaps
-            .marker_names
-            .get(best)
-            .cloned()
-            .or_else(|| g.data.full_names.get(best).cloned())
+            })
+            .map(|m| m.2.clone())
     }
 
     pub fn format_presence(
@@ -143,7 +158,7 @@ mod desktop {
     }
 
     pub fn update(
-        mut rpc: NonSendMut<RpcState>,
+        mut rpc: ResMut<RpcState>,
         mut script: Option<ResMut<nvf_play::script::ScriptState>>,
         mut sim: Option<ResMut<nvf_play::sim::SimState>>,
         pipboy_data: Option<Res<nvf_play::pipboy::data::DataState>>,
@@ -155,10 +170,6 @@ mod desktop {
             return;
         }
         rpc.last_poll = Instant::now();
-
-        if !rpc.ensure_connected() {
-            return;
-        }
 
         let (name, level, hp_pct, caps, weapon, quest, nearest) =
             match (script.as_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) {
@@ -197,7 +208,14 @@ mod desktop {
                     let nearest = match (streamer.as_ref(), world.as_ref(), cam.single().ok()) {
                         (Some(s), Some(w), Some(c)) if s.interior.is_none() => {
                             let pos = crate::world::bevy_to_game(c.translation());
-                            nearest_marker_name(g, w.world, pos.x, pos.y)
+                            let markers = match rpc.marker_cache.as_ref() {
+                                Some((cached_id, list)) if *cached_id == w.world => list,
+                                _ => {
+                                    let list = collect_world_markers(g, w.world);
+                                    &rpc.marker_cache.insert((w.world, list)).1
+                                }
+                            };
+                            nearest_cached_marker(markers, pos.x, pos.y)
                         }
                         _ => None,
                     };
@@ -247,19 +265,8 @@ mod desktop {
             return;
         }
 
-        let activity = activity::Activity::new()
-            .details(&next.0)
-            .state(&next.1)
-            .timestamps(activity::Timestamps::new().start(rpc.started_at));
-
-        if let Some(client) = rpc.client.as_mut() {
-            if client.set_activity(activity).is_ok() {
-                rpc.last_sent = Some(next);
-            } else {
-                rpc.connected = false;
-                rpc.client = None;
-                rpc.last_sent = None;
-            }
+        if rpc.tx.try_send(next.clone()).is_ok() {
+            rpc.last_sent = Some(next);
         }
     }
 
@@ -302,7 +309,7 @@ mod desktop {
                 )
             );
             assert_eq!(
-                format_presence(None, None, None, None, None, None, None),
+                format_presence(None, None, None, None, None, None, None, None),
                 ("In Menus".into(), "Fallout: New Vegas".into())
             );
         }

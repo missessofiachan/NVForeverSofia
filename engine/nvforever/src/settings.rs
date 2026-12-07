@@ -579,6 +579,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
         },
     );
 
+    nvf_play::settings::add_setting(
+        app,
+        Setting {
+            key: "sofia-hrtf",
+            group: "Sound",
+            label: "Sofia: Headphone HRTF",
+            note: "Binaural headphone spatialization (Woodworth ITD delay, far-ear head shadow, and front/back pinna cues) for 3D world sounds. Best on headphones; takes effect immediately.",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::sofia_hrtf(),
+            set: |_, on| fnv_sim::custom_tweaks::set_sofia_hrtf(on),
+            slider: None,
+        },
+    );
+
     add_choice_list(
         app,
         Setting {
