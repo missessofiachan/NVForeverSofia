@@ -233,7 +233,7 @@ run_build() {
         extra_flags+=" -C force-frame-pointers=yes -C symbol-mangling-version=v0"
     fi
     if [[ "$PGO_MODE" == "gen" ]]; then
-        extra_flags+=" -C profile-generate=${PGO_DIR}"
+        extra_flags+=" -C profile-generate=${PGO_DIR} -C llvm-args=-vp-counters-per-site=8"
     elif [[ "$PGO_MODE" == "use" ]]; then
         extra_flags+=" -C profile-use=${PGO_DIR}/merged.profdata -C llvm-args=-pgo-warn-missing-function"
     fi
