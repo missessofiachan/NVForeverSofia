@@ -165,6 +165,7 @@ mod physical_ibl;
 mod lut;
 mod tone_presets;
 mod tool_panel;
+mod preset_editor;
 mod limbs;
 mod lips;
 mod memory_budget;
@@ -178,6 +179,7 @@ mod lockpick_view;
 mod roulette_view;
 mod blackjack_view;
 mod body_weapons;
+mod body_watch;
 #[cfg(feature = "dialogue-model-capture")]
 pub mod dialogue_capture;
 mod terminal_view;
@@ -289,6 +291,7 @@ mod stream_pace;
 mod stress_sample;
 mod profile;
 mod perf_overlay;
+mod place_layers;
 mod occlusion;
 #[cfg(any(test, debug_assertions, feature = "dev-aids"))]
 mod room_beam_census;
@@ -2560,6 +2563,9 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     .add_plugins(shadow_anchor::ShadowAnchorPlugin)
     // Interiors draw the rooms seen through portals only (rooms.rs).
     .add_plugins(rooms::RoomsPlugin { off: args.no_room_culling, planes_off: args.no_occlusion_planes, planes_outdoors: args.occlusion_planes_outdoors })
+    // Seamless doors' places on their layer slots, and the cameras and lights that go with the
+    // player on the current one's (place_layers.rs; nothing to do with the row off).
+    .add_plugins(place_layers::PlaceLayersPlugin)
     .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.85)))
     .insert_resource(GlobalAmbientLight { brightness: 600.0, ..default() })
     .insert_resource(sky_state)
@@ -2769,6 +2775,8 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         }
         app.add_plugins(nvf_play::PlayPlugin(data))
             .add_systems(Update, (worldspace::switch, world::travel, world::cell_image_space, world::cell_lighting).chain().after(nvf_play::PlaySet::Input).before(world::stream).before(sky::weather_region))
+            // Seamless doors' render side: the staged place, its swap (#5771).
+            .add_plugins(world::SeamlessWorldPlugin)
             .add_plugins(pipeline_gate::PipelineGatePlugin)
             // Meshes drawn unculled under the loading screen (pipeline_prewarm.rs).
             .add_plugins(pipeline_prewarm::PipelinePrewarmPlugin)
@@ -2915,6 +2923,9 @@ fn run_with_args(line: Vec<String>) -> AppExit {
             app.add_plugins(creature_pace::CreaturePacePlugin);
             // How fast chosen actors walk (NVF_PLAY_TEST_WALK_PROBE; nothing without it).
             app.add_plugins(walk_probe::WalkProbePlugin);
+            // Where chosen actors' bodies hang, this place or the staged one
+            // (NVF_PLAY_TEST_BODY_WATCH; nothing without it).
+            app.add_plugins(body_watch::BodyWatchPlugin);
             // Heads held by a script's Look (script_look.rs).
             app.add_plugins(script_look::ScriptLookPlugin);
             // Actors in Combat attack their target (npc_combat.rs).
@@ -3140,6 +3151,8 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     if args.play {
         // Panels of live in-game tools (#5831); idle until a tool opens one.
         app.add_plugins(tool_panel::ToolPanelPlugin);
+        // The visual preset editor (#5831) on that panel; closed until its binding.
+        app.add_plugins(preset_editor::PresetEditorPlugin);
     }
     if play_settings {
         settings::register(&mut app);
@@ -3453,6 +3466,8 @@ fn setup(mut commands: Commands, start: Res<StartPose>) {
         // camera's prepass), JohnnyGuitar PreIS 3D camera overlays, and the volumetric clouds
         // (this camera alone marches them, #2991).
         bevy::camera::visibility::RenderLayers::from_layers(&[0, reflection::WATER_LAYER, sky::ARMS_LAYER, sky::BODY_LAYER, decals::DECAL_LAYER, camera_overlay::OVERLAY_PRE_IS_LAYER, volumetric_clouds::VOLUME_LAYER]),
+        // On the current seamless doors place's slot (place_layers.rs).
+        place_layers::SlotAware,
     )).id();
     if start.play {
         commands.entity(cam).insert(nvf_play::PlayerCamera);
@@ -3515,6 +3530,7 @@ fn keys(
     (tweaks, bindings): (Option<Res<nvf_play::tweaks::TweakSettings>>, Option<Res<nvf_play::bindings::Bindings>>),
     mut hidden: Option<ResMut<nvf_play::free_cam::MenusHidden>>,
     mut held: Local<Option<(u8, bool, std::path::PathBuf)>>,
+    live_tool: Option<Res<nvf_play::live_tool::LiveTool>>,
 ) {
     let input = input.snapshot();
     // A screenshot under the Shift Hides Menus tweak: the HUD goes for a few frames, the
@@ -3542,7 +3558,10 @@ fn keys(
     // guard. It went to the working folder unguarded, and the count restarted at 1 each
     // run, over the last run's shots [#1987].
     // Without the game's bindings (the viewer), F12.
-    let shot = match bindings.as_deref() {
+    // Not while a live tool holds the controls (`nvf_play::live_tool`), as the other play
+    // controls.
+    let tool = live_tool.is_some_and(|t| t.holds());
+    let shot = !tool && match bindings.as_deref() {
         Some(b) => nvf_play::bindings::binding_just_pressed(Some(b), nvf_play::bindings::Control::Screenshot, |k| input.just_pressed(k), |_| false),
         None => input.just_pressed(KeyCode::F12),
     };
