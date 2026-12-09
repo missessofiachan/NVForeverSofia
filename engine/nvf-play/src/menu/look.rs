@@ -208,6 +208,15 @@ pub fn row_text(r: &Row) -> String {
     if fnv_sim::custom_tweaks::trash_auto_sell() && r.folder.is_none() && fnv_sim::custom_tweaks::is_trash_item(r.item.0) {
         s.push_str(" [TRASH]");
     }
+    if fnv_sim::custom_tweaks::auto_loot() && r.folder.is_none() && fnv_sim::custom_tweaks::is_auto_loot_item(r.item.0) {
+        s.push_str(" [AUTO]");
+    }
+    if fnv_sim::custom_tweaks::auto_buy() && r.folder.is_none() && fnv_sim::custom_tweaks::is_auto_buy_item(r.item.0) {
+        s.push_str(" [BUY]");
+    }
+    if fnv_sim::custom_tweaks::auto_repair() && r.folder.is_none() && fnv_sim::custom_tweaks::is_auto_repair_item(r.item.0) {
+        s.push_str(" [REPAIR]");
+    }
     s
 }
 

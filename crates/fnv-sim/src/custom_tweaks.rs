@@ -201,6 +201,62 @@ pub fn set_kill_rival_rep_amount(val: f32) {
 
 static TRASH_AUTO_SELL: AtomicBool = AtomicBool::new(false);
 static TRASH_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
+static ITEM_MARKS_PATH: OnceLock<Mutex<Option<std::path::PathBuf>>> = OnceLock::new();
+
+fn item_set(lock: &OnceLock<Mutex<std::collections::HashSet<u32>>>) -> std::sync::MutexGuard<'_, std::collections::HashSet<u32>> {
+    lock.get_or_init(|| Mutex::new(std::collections::HashSet::new())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn parse_hex_ids(val: &str, out: &mut std::collections::HashSet<u32>) {
+    out.clear();
+    for tok in val.split(',') {
+        let t = tok.trim().trim_start_matches("0x").trim_start_matches("0X");
+        if let Ok(id) = u32::from_str_radix(t, 16) {
+            out.insert(id);
+        }
+    }
+}
+
+fn format_hex_ids(set: &std::collections::HashSet<u32>) -> String {
+    let mut ids: Vec<u32> = set.iter().copied().collect();
+    ids.sort_unstable();
+    ids.into_iter().map(|id| format!("{id:08X}")).collect::<Vec<_>>().join(",")
+}
+
+/// Bind `sofia-item-marks.ini` for persistent `[TRASH]`, `[AUTO]`, and `[BUY]` item marks,
+/// and load any previously saved marks from disk.
+pub fn init_item_marks_path(path: std::path::PathBuf) {
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            match k.trim() {
+                "trash" => parse_hex_ids(v, &mut item_set(&TRASH_ITEMS)),
+                "auto_loot" => parse_hex_ids(v, &mut item_set(&AUTO_LOOT_ITEMS)),
+                "auto_buy" => parse_hex_ids(v, &mut item_set(&AUTO_BUY_ITEMS)),
+                "auto_repair" => parse_hex_ids(v, &mut item_set(&AUTO_REPAIR_ITEMS)),
+                _ => {}
+            }
+        }
+    }
+    let mut slot = ITEM_MARKS_PATH.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    *slot = Some(path);
+}
+
+fn save_item_marks() {
+    let path = ITEM_MARKS_PATH
+        .get()
+        .and_then(|m| m.lock().ok())
+        .and_then(|g| g.clone());
+    let Some(path) = path else { return };
+    let trash = format_hex_ids(&item_set(&TRASH_ITEMS));
+    let auto_loot = format_hex_ids(&item_set(&AUTO_LOOT_ITEMS));
+    let auto_buy = format_hex_ids(&item_set(&AUTO_BUY_ITEMS));
+    let auto_repair = format_hex_ids(&item_set(&AUTO_REPAIR_ITEMS));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, format!("trash={trash}\nauto_loot={auto_loot}\nauto_buy={auto_buy}\nauto_repair={auto_repair}\n"));
+}
 
 pub fn trash_auto_sell() -> bool {
     TRASH_AUTO_SELL.load(Ordering::Relaxed)
@@ -211,18 +267,121 @@ pub fn set_trash_auto_sell(on: bool) {
 }
 
 pub fn toggle_trash_item(form_id: u32) -> bool {
-    let mut set = TRASH_ITEMS.get_or_init(|| Mutex::new(std::collections::HashSet::new())).lock().unwrap_or_else(|e| e.into_inner());
-    if set.contains(&form_id) {
-        set.remove(&form_id);
-        false
-    } else {
-        set.insert(form_id);
-        true
-    }
+    let marked = {
+        let mut set = item_set(&TRASH_ITEMS);
+        if set.contains(&form_id) {
+            set.remove(&form_id);
+            false
+        } else {
+            set.insert(form_id);
+            true
+        }
+    };
+    save_item_marks();
+    marked
 }
 
 pub fn is_trash_item(form_id: u32) -> bool {
     TRASH_ITEMS
+        .get()
+        .and_then(|m| m.lock().ok())
+        .is_some_and(|set| set.contains(&form_id))
+}
+
+static AUTO_LOOT: AtomicBool = AtomicBool::new(false);
+static AUTO_LOOT_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
+
+pub fn auto_loot() -> bool {
+    AUTO_LOOT.load(Ordering::Relaxed)
+}
+
+pub fn set_auto_loot(on: bool) {
+    AUTO_LOOT.store(on, Ordering::Relaxed);
+}
+
+pub fn toggle_auto_loot_item(form_id: u32) -> bool {
+    let marked = {
+        let mut set = item_set(&AUTO_LOOT_ITEMS);
+        if set.contains(&form_id) {
+            set.remove(&form_id);
+            false
+        } else {
+            set.insert(form_id);
+            true
+        }
+    };
+    save_item_marks();
+    marked
+}
+
+pub fn is_auto_loot_item(form_id: u32) -> bool {
+    AUTO_LOOT_ITEMS
+        .get()
+        .and_then(|m| m.lock().ok())
+        .is_some_and(|set| set.contains(&form_id))
+}
+
+static AUTO_BUY: AtomicBool = AtomicBool::new(false);
+static AUTO_BUY_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
+
+pub fn auto_buy() -> bool {
+    AUTO_BUY.load(Ordering::Relaxed)
+}
+
+pub fn set_auto_buy(on: bool) {
+    AUTO_BUY.store(on, Ordering::Relaxed);
+}
+
+pub fn toggle_auto_buy_item(form_id: u32) -> bool {
+    let marked = {
+        let mut set = item_set(&AUTO_BUY_ITEMS);
+        if set.contains(&form_id) {
+            set.remove(&form_id);
+            false
+        } else {
+            set.insert(form_id);
+            true
+        }
+    };
+    save_item_marks();
+    marked
+}
+
+pub fn is_auto_buy_item(form_id: u32) -> bool {
+    AUTO_BUY_ITEMS
+        .get()
+        .and_then(|m| m.lock().ok())
+        .is_some_and(|set| set.contains(&form_id))
+}
+
+static AUTO_REPAIR: AtomicBool = AtomicBool::new(false);
+static AUTO_REPAIR_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
+
+pub fn auto_repair() -> bool {
+    AUTO_REPAIR.load(Ordering::Relaxed)
+}
+
+pub fn set_auto_repair(on: bool) {
+    AUTO_REPAIR.store(on, Ordering::Relaxed);
+}
+
+pub fn toggle_auto_repair_item(form_id: u32) -> bool {
+    let marked = {
+        let mut set = item_set(&AUTO_REPAIR_ITEMS);
+        if set.contains(&form_id) {
+            set.remove(&form_id);
+            false
+        } else {
+            set.insert(form_id);
+            true
+        }
+    };
+    save_item_marks();
+    marked
+}
+
+pub fn is_auto_repair_item(form_id: u32) -> bool {
+    AUTO_REPAIR_ITEMS
         .get()
         .and_then(|m| m.lock().ok())
         .is_some_and(|set| set.contains(&form_id))

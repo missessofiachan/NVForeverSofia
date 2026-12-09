@@ -382,6 +382,7 @@ fn repair_one(rt: &mut crate::script::Runtime, vendor: FormId, r: &RowView) -> R
 /// conversation waits under it (`crate::dialogue::held`: `Game::menu` is set) and goes on
 /// when it closes ([`after_close`]).
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn scripts_open(
     script: Option<ResMut<ScriptState>>,
     mut sim: ResMut<SimState>,
@@ -391,6 +392,7 @@ fn scripts_open(
     mut menu: ResMut<RepairServices>,
     active: Res<crate::menu::ActiveMenu>,
     mut sounds: MessageWriter<UiSound>,
+    mut corner: Option<ResMut<crate::corner_messages::CornerMessages>>,
 ) {
     let Some(rt) = script.and_then(|s| s.into_inner().rt.as_mut()) else { return };
     let here = matches!(*state.get(), PlayState::Playing | PlayState::Dialogue);
@@ -412,6 +414,25 @@ fn scripts_open(
         v.total,
         first.join(", ")
     );
+    if fnv_sim::custom_tweaks::auto_repair() {
+        let mut done = 0u32;
+        let mut paid = 0u32;
+        for row in v.rows.iter().filter(|r| r.ready && fnv_sim::custom_tweaks::is_auto_repair_item(r.item.0)) {
+            for _ in 0..row.count.max(1) {
+                if let Ok((_, cost)) = crate::script::with_world(rt, &mut sim, |rt| repair_one(rt, r.vendor, row)) {
+                    done += 1;
+                    paid += cost;
+                }
+            }
+        }
+        if done > 0 {
+            info!("repair menu: auto-repaired {done} item(s) for {paid} caps");
+            sounds.write(UiSound { menu: UiMenu::Repair, event: UiEvent::Picked });
+            if let Some(c) = corner.as_deref_mut() {
+                c.push(format!("Auto-repaired {done} item(s) for {paid} caps").into());
+            }
+        }
+    }
     menu.0 = Some(open);
     next.set(PlayState::Menu);
     sounds.write(UiSound { menu: UiMenu::Repair, event: UiEvent::Opened });

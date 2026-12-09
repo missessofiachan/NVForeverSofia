@@ -267,6 +267,48 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "sofia-auto-loot",
+            group: GROUP_WORLD,
+            label: "Mark & auto-loot items",
+            note: "On: Press L in the Pip-Boy (or container) to mark items as [AUTO] and auto-loot them when opening containers or corpses (skips stealing).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::auto_loot(),
+            set: |_, on| fnv_sim::custom_tweaks::set_auto_loot(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-auto-buy",
+            group: GROUP_WORLD,
+            label: "Mark & auto-buy items",
+            note: "On: Press K in the Pip-Boy, container, or vendor menu to mark items as [BUY] and auto-buy them when opening a vendor (up to your available caps).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::auto_buy(),
+            set: |_, on| fnv_sim::custom_tweaks::set_auto_buy(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-auto-repair",
+            group: GROUP_WORLD,
+            label: "Mark & auto-repair items",
+            note: "On: Press H in the Pip-Boy to mark items as [REPAIR] and auto-repair them when opening a repair vendor's menu (up to your available caps).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::auto_repair(),
+            set: |_, on| fnv_sim::custom_tweaks::set_auto_repair(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "all-cells-reset",
             group: GROUP_WORLD,
             label: "All cells reset",

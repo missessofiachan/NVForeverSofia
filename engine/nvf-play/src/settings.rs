@@ -1129,7 +1129,11 @@ pub fn choices_now(world: &World) -> StartChoices {
 
 pub(crate) fn setup(app: &mut App) {
     app.init_resource::<Settings>();
-    app.insert_resource(SettingsFile::for_run(crate::test_aid::Unattended::from_env().0));
+    let file = SettingsFile::for_run(crate::test_aid::Unattended::from_env().0);
+    if let Some(dir) = file.0.as_deref().and_then(|p| p.parent()) {
+        fnv_sim::custom_tweaks::init_item_marks_path(dir.join("sofia-item-marks.ini"));
+    }
+    app.insert_resource(file);
     app.add_systems(PostStartup, (apply_stored, crate::bindings::apply_stored));
     app.add_systems(PostStartup, fix_ui_scale.after(apply_stored));
     app.add_systems(PostStartup, fix_smooth_terrain.after(apply_stored));

@@ -523,6 +523,17 @@ pub(crate) fn open_menus(
                         c.push(format!("Auto-sold {sold} trash item(s) for {earned} caps").into());
                     }
                 }
+                let (bought, spent) = m.auto_buy_marked(&mut sim.world)?;
+                if bought > 0 {
+                    info!("barter: auto-bought {bought} marked item(s) from {merchant} for {spent} caps");
+                    sounds.write(crate::ui_sounds::UiSound {
+                        menu: crate::ui_sounds::UiMenu::Barter,
+                        event: crate::ui_sounds::UiEvent::Traded { caps: -(spent as i64) },
+                    });
+                    if let Some(c) = corner.as_deref_mut() {
+                        c.push(format!("Auto-bought {bought} item(s) for {spent} caps").into());
+                    }
+                }
                 Ok(m)
             })
         }
@@ -553,6 +564,17 @@ pub(crate) fn open_menus(
                 if guest {
                     m.guest = true;
                     m.refresh(&mut sim.world)?;
+                }
+                let taken = m.auto_loot_marked(&mut sim.world)?;
+                if taken > 0 {
+                    info!("container: auto-looted {taken} marked item(s) from {}", FormId(c.container));
+                    sounds.write(crate::ui_sounds::UiSound {
+                        menu: crate::ui_sounds::UiMenu::Container,
+                        event: crate::ui_sounds::UiEvent::TakeAll,
+                    });
+                    if let Some(c) = corner.as_deref_mut() {
+                        c.push(format!("Auto-looted {taken} item(s)").into());
+                    }
                 }
                 Ok(m)
             })
@@ -698,27 +720,63 @@ fn close_menu(
 }
 
 /// Toggle `[TRASH]` on the selected Pip-Boy inventory row on Middle Click or `J`
-/// when `sofia-trash-auto-sell` is enabled.
+/// when `sofia-trash-auto-sell` is enabled, and toggle `[AUTO]` on `L` in Pip-Boy
+/// or container menus when `sofia-auto-loot` is enabled.
 fn pipboy_trash_input(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut active: ResMut<ActiveMenu>,
 ) {
-    if !fnv_sim::custom_tweaks::trash_auto_sell() {
-        return;
+    if fnv_sim::custom_tweaks::trash_auto_sell()
+        && (mouse.just_pressed(MouseButton::Middle) || keys.just_pressed(KeyCode::KeyJ))
+    {
+        if let Some(m) = active.0.as_ref().filter(|m| m.mode == Mode::Inventory && m.quantity.is_none()) {
+            let idx = m.selected[Side::Player as usize];
+            if let Some(row) = m.list(Side::Player).rows.get(idx) {
+                if row.folder.is_none() && !row.quest {
+                    let marked = fnv_sim::custom_tweaks::toggle_trash_item(row.item.0);
+                    info!("pipboy trash: {} {}", row.name, if marked { "marked" } else { "unmarked" });
+                    active.set_changed();
+                }
+            }
+        }
     }
-    if !mouse.just_pressed(MouseButton::Middle) && !keys.just_pressed(KeyCode::KeyJ) {
-        return;
+    if fnv_sim::custom_tweaks::auto_loot() && keys.just_pressed(KeyCode::KeyL) {
+        if let Some(m) = active.0.as_ref().filter(|m| matches!(m.mode, Mode::Inventory | Mode::Container(_)) && m.quantity.is_none()) {
+            let side = if m.mode == Mode::Inventory { Side::Player } else { m.focus };
+            let idx = m.selected[side as usize];
+            if let Some(row) = m.list(side).rows.get(idx) {
+                if row.folder.is_none() {
+                    let marked = fnv_sim::custom_tweaks::toggle_auto_loot_item(row.item.0);
+                    info!("pipboy auto-loot: {} {}", row.name, if marked { "marked" } else { "unmarked" });
+                    active.set_changed();
+                }
+            }
+        }
     }
-    let Some(m) = active.0.as_ref().filter(|m| m.mode == Mode::Inventory && m.quantity.is_none()) else {
-        return;
-    };
-    let idx = m.selected[Side::Player as usize];
-    if let Some(row) = m.list(Side::Player).rows.get(idx) {
-        if row.folder.is_none() && !row.quest {
-            let marked = fnv_sim::custom_tweaks::toggle_trash_item(row.item.0);
-            info!("pipboy trash: {} {}", row.name, if marked { "marked" } else { "unmarked" });
-            active.set_changed();
+    if fnv_sim::custom_tweaks::auto_buy() && keys.just_pressed(KeyCode::KeyK) {
+        if let Some(m) = active.0.as_ref().filter(|m| matches!(m.mode, Mode::Inventory | Mode::Container(_) | Mode::Barter(_)) && m.quantity.is_none()) {
+            let side = if m.mode == Mode::Inventory { Side::Player } else { m.focus };
+            let idx = m.selected[side as usize];
+            if let Some(row) = m.list(side).rows.get(idx) {
+                if row.folder.is_none() {
+                    let marked = fnv_sim::custom_tweaks::toggle_auto_buy_item(row.item.0);
+                    info!("pipboy auto-buy: {} {}", row.name, if marked { "marked" } else { "unmarked" });
+                    active.set_changed();
+                }
+            }
+        }
+    }
+    if fnv_sim::custom_tweaks::auto_repair() && keys.just_pressed(KeyCode::KeyH) {
+        if let Some(m) = active.0.as_ref().filter(|m| m.mode == Mode::Inventory && m.quantity.is_none()) {
+            let idx = m.selected[Side::Player as usize];
+            if let Some(row) = m.list(Side::Player).rows.get(idx) {
+                if row.folder.is_none() {
+                    let marked = fnv_sim::custom_tweaks::toggle_auto_repair_item(row.item.0);
+                    info!("pipboy auto-repair: {} {}", row.name, if marked { "marked" } else { "unmarked" });
+                    active.set_changed();
+                }
+            }
         }
     }
 }
