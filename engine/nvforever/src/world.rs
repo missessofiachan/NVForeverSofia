@@ -2718,18 +2718,21 @@ fn spawn_ref(
     // Register bush/foliage volumes for crouched stealth concealment.
     let is_foliage = base.sig == *b"TREE"
         || base.model.as_deref().is_some_and(|m| {
-            let low = m.to_ascii_lowercase();
-            low.contains("bush")
-                || low.contains("shrub")
-                || low.contains("creosote")
-                || low.contains("sage")
-                || low.contains("bramble")
-                || low.contains("tumbleweed")
-                || low.contains("fern")
-                || low.contains("hedge")
-                || low.contains("yucca")
-                || low.contains("mesquite")
-                || low.contains("plants\\")
+            [
+                "bush",
+                "shrub",
+                "creosote",
+                "sage",
+                "bramble",
+                "tumbleweed",
+                "fern",
+                "hedge",
+                "yucca",
+                "mesquite",
+                "plants\\",
+            ]
+            .iter()
+            .any(|needle| m.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes())))
         });
     if is_foliage {
         fnv_sim::sofia_stealth::register_bush_volume(p.position, 75.0 * p.scale.clamp(0.5, 2.5), cell_e.to_bits());

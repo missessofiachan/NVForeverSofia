@@ -2470,10 +2470,12 @@ fn tick_sofia_subtick_aim(
 ) {
     if !fnv_sim::realistic_gunplay::subtick_aim() {
         *prev = None;
+        fnv_sim::realistic_gunplay::clear_subtick_frame_delta();
         return;
     }
     let Some(p) = player else {
         *prev = None;
+        fnv_sim::realistic_gunplay::clear_subtick_frame_delta();
         return;
     };
     if let Some((py, pp)) = *prev {

@@ -519,6 +519,10 @@ pub const MUFFLE_LOSS: f32 = 0.7;
 struct HrtfStage {
     rate: f32,
     dir: Option<[f32; 3]>,
+    coefficient_dir: Option<[f32; 3]>,
+    delays: [f32; 2],
+    gains: [f32; 2],
+    low_pass: [f32; 2],
     ring: [f32; 64],
     write: usize,
     lp_l: f32,
@@ -527,7 +531,18 @@ struct HrtfStage {
 
 impl HrtfStage {
     fn new(rate: u32) -> Self {
-        Self { rate: rate.max(1) as f32, dir: None, ring: [0.0; 64], write: 0, lp_l: 0.0, lp_r: 0.0 }
+        Self {
+            rate: rate.max(1) as f32,
+            dir: None,
+            coefficient_dir: None,
+            delays: [0.0; 2],
+            gains: [1.0; 2],
+            low_pass: [1.0; 2],
+            ring: [0.0; 64],
+            write: 0,
+            lp_l: 0.0,
+            lp_r: 0.0,
+        }
     }
 
     fn process(&mut self, sample: f32, target: [f32; 3], step: f32) -> (f32, f32) {
@@ -546,6 +561,15 @@ impl HrtfStage {
         let side = dir[0].clamp(-1.0, 1.0);
         let forward = dir[1].clamp(-1.0, 1.0);
         let up = dir[2].clamp(-1.0, 1.0);
+        if self
+            .coefficient_dir
+            .is_none_or(|old| {
+                (dir[0] - old[0]).abs().max((dir[1] - old[1]).abs()).max((dir[2] - old[2]).abs())
+                    > 1.0 / 256.0
+            })
+        {
+            self.refresh_coefficients(side, forward, up);
+        }
 
         // Write mono sample into fixed ring buffer for fractional ITD delay.
         self.ring[self.write] = sample;
@@ -558,24 +582,30 @@ impl HrtfStage {
             self.ring[p0] * (1.0 - frac) + self.ring[p1] * frac
         };
 
-        // Woodworth ITD: (a / c) * (theta + sin(theta)), a = 0.0875 m, c = 343 m/s.
+        let raw_l = read_delayed(self.delays[0]);
+        let raw_r = read_delayed(self.delays[1]);
+        self.write = (self.write + 1) & 63;
+
+        self.lp_l += self.low_pass[0] * (raw_l - self.lp_l);
+        self.lp_r += self.low_pass[1] * (raw_r - self.lp_r);
+
+        (self.lp_l * self.gains[0], self.lp_r * self.gains[1])
+    }
+
+    fn refresh_coefficients(&mut self, side: f32, forward: f32, up: f32) {
         let abs_side = side.abs();
         let theta = abs_side.asin();
         let itd_samples = (0.0875 / 343.0) * (theta + abs_side) * self.rate;
-        let (delay_l, delay_r) = if side >= 0.0 { (itd_samples, 0.0) } else { (0.0, itd_samples) };
+        self.delays = if side >= 0.0 {
+            [itd_samples, 0.0]
+        } else {
+            [0.0, itd_samples]
+        };
 
-        let raw_l = read_delayed(delay_l);
-        let raw_r = read_delayed(delay_r);
-        self.write = (self.write + 1) & 63;
-
-        // Far-ear head shadow + rear pinna shading (1-pole low-pass).
-        // Rear factor (0 in front, 1 directly behind) gently rolls off highs on both ears.
         let rear = (-forward).max(0.0);
         let shadow_l = side.max(0.0);
         let shadow_r = (-side).max(0.0);
-
         let alpha_for = |shadow: f32| -> f32 {
-            // Cutoff from ~18 kHz (open) down to ~1.6 kHz (full head shadow), plus rear pinna roll-off.
             let shadow_hz = 18_000.0 * (1.6 / 18.0f32).powf(shadow);
             let rear_hz = 18_000.0 * (3.8 / 18.0f32).powf(rear);
             let elev_scale = 1.0 + 0.12 * up;
@@ -584,18 +614,13 @@ impl HrtfStage {
             let dt = 1.0 / self.rate;
             (dt / (rc + dt)).clamp(0.02, 1.0)
         };
-
-        let a_l = alpha_for(shadow_l);
-        let a_r = alpha_for(shadow_r);
-        self.lp_l += a_l * (raw_l - self.lp_l);
-        self.lp_r += a_r * (raw_r - self.lp_r);
-
-        // Natural ILD gain + slight rear attenuation for crisp front/back separation.
+        self.low_pass = [alpha_for(shadow_l), alpha_for(shadow_r)];
         let rear_gain = 1.0 - 0.12 * rear;
-        let gain_l = (1.0 - 0.42 * shadow_l) * rear_gain;
-        let gain_r = (1.0 - 0.42 * shadow_r) * rear_gain;
-
-        (self.lp_l * gain_l, self.lp_r * gain_r)
+        self.gains = [
+            (1.0 - 0.42 * shadow_l) * rear_gain,
+            (1.0 - 0.42 * shadow_r) * rear_gain,
+        ];
+        self.coefficient_dir = Some([side, forward, up]);
     }
 }
 
@@ -685,10 +710,12 @@ fn pan_frame(frame: impl Iterator<Item = Sample>, channels: usize, pan: &Pan, ea
         m = f.run(m);
     }
     let m = ease.muffled(m, pan.muffle());
+    let gains = ease.next(pan.get());
     if fnv_sim::custom_tweaks::sofia_hrtf() {
-        return Some(ease.hrtf.process(m, pan.dir(), ease.step));
+        let gain = gains.into_iter().reduce(f32::max).unwrap_or(0.0);
+        return Some(ease.hrtf.process(m * gain, pan.dir(), ease.step));
     }
-    let [l, r] = ease.next(pan.get());
+    let [l, r] = gains;
     Some((m * l, m * r))
 }
 
@@ -4253,5 +4280,16 @@ mod tests {
         let (rl, rr) = rear.process(1.0, [0.0, -1.0, 0.0], 1.0);
         assert!((fl - fr).abs() < 1e-6 && (rl - rr).abs() < 1e-6, "center front/back should stay balanced");
         assert!(rl < fl, "rear pinna cue should attenuate high-frequency impulse: rear={rl}, front={fl}");
+    }
+
+    #[test]
+    fn hrtf_respects_zero_distance_gain() {
+        fnv_sim::custom_tweaks::set_sofia_hrtf(true);
+        let pan = Pan::new([0.0, 0.0]);
+        pan.set_dir([1.0, 0.0, 0.0]);
+        let mut ease = PanEase::new(48_000);
+        let frame = pan_frame([1.0].into_iter(), 1, &pan, &mut ease, None).unwrap();
+        fnv_sim::custom_tweaks::set_sofia_hrtf(false);
+        assert_eq!(frame, (0.0, 0.0));
     }
 }

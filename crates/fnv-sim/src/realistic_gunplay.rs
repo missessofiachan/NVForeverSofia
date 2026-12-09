@@ -44,6 +44,10 @@ pub fn record_subtick_frame_delta(dyaw: f32, dpitch: f32) {
     SUBTICK_DYAW_BITS.store(dyaw.to_bits(), Ordering::Relaxed);
     SUBTICK_DPITCH_BITS.store(dpitch.to_bits(), Ordering::Relaxed);
 }
+
+pub fn clear_subtick_frame_delta() {
+    record_subtick_frame_delta(0.0, 0.0);
+}
 /// Return the half-frame sub-tick click aim correction `(-0.5 * dyaw, -0.5 * dpitch)` when
 /// `sofia-subtick-aim` is enabled and the player rotated this frame.
 pub fn subtick_click_correction() -> Option<(f32, f32)> {
@@ -560,6 +564,16 @@ pub fn resolve_overpenetration(inp: &PenetrationInput) -> PenetrationOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_subtick_delta_prevents_a_stale_correction() {
+        set_subtick_aim(true);
+        record_subtick_frame_delta(0.1, -0.05);
+        assert!(subtick_click_correction().is_some());
+        clear_subtick_frame_delta();
+        assert_eq!(subtick_click_correction(), None);
+        set_subtick_aim(false);
+    }
 
     #[test]
     fn pbb_ini_parses_speed_and_gravity() {
