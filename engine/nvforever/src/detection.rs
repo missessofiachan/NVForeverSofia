@@ -885,6 +885,9 @@ fn measure(
     });
     let exterior = location.as_deref().is_none_or(|l| l.interior.is_none());
     let reach = settings.max_distance(exterior) as f32;
+    let sofia_vision = fnv_sim::sofia_stealth::stealth_vision();
+    let sofia_fov = fnv_sim::sofia_stealth::stealth_fov();
+    let sofia_difficulty = fnv_sim::sofia_stealth::stealth_difficulty_mults();
 
     // Who takes part: the player and the living actors of the loaded area (drawn), not the
     // staged place's (`world::in_staged_place`).
@@ -1256,7 +1259,7 @@ fn measure(
             let in_combat_with_someone_else = in_combat_with_someone_else(aware, FormId(t.id));
             let dist = distance(d.feet, t.feet);
             let target = t.chest();
-            let (pair_in_view, pair_light) = if !by_player && j == 0 && fnv_sim::sofia_stealth::stealth_vision() {
+            let (pair_in_view, pair_light) = if !by_player && j == 0 && sofia_vision {
                 let dx = target[0] - d.view[0];
                 let dy = target[1] - d.view[1];
                 let dz = target[2] - d.view[2];
@@ -1265,13 +1268,13 @@ fn measure(
                 let dot = ((dx * d.forward[0] + dy * d.forward[1]) / (horiz * fwd_len)).clamp(-1.0, 1.0);
                 let yaw_deg = dot.acos().to_degrees();
                 let pitch_deg = dz.atan2(horiz).to_degrees();
-                let ang_w = fnv_sim::sofia_stealth::angular_weight(yaw_deg, pitch_deg, fnv_sim::sofia_stealth::stealth_fov(), 90.0);
+                let ang_w = fnv_sim::sofia_stealth::angular_weight(yaw_deg, pitch_deg, sofia_fov, 90.0);
                 (ang_w > 0.0, light[j] * f64::from(ang_w))
             } else {
                 (in_view(d.view, d.forward, target), light[j])
             };
             let (diff_sight, diff_hear, diff_spot) = if !by_player && j == 0 {
-                fnv_sim::sofia_stealth::stealth_difficulty_mults()
+                sofia_difficulty
             } else {
                 (1.0, 1.0, 1.0)
             };
@@ -1338,7 +1341,7 @@ fn measure(
         }
         let evs: Vec<DetectionEvent> = g.take_detection_events().into_iter().filter(|ev| !((unseen() || g.toggles.detection_off) && ev.owner == FormId::PLAYER_REF)).collect();
         // Actors hear events; the player (first) does not take part.
-        let (_, diff_hear_ev, _) = fnv_sim::sofia_stealth::stealth_difficulty_mults();
+        let (_, diff_hear_ev, _) = sofia_difficulty;
         let mut hearers: Vec<(usize, usize, f32)> = Vec::new();
         for (e, ev) in evs.iter().enumerate() {
             let ev_reach = if ev.owner == FormId::PLAYER_REF { reach * diff_hear_ev } else { reach };
@@ -1411,6 +1414,13 @@ fn measure(
     if let Some(g) = gauges.as_deref_mut() {
         g.noise = player_noise as f32;
         g.cover = player_cover as f32;
+        g.watchers.clear();
+        g.watchers.extend(
+            player_bands
+                .iter()
+                .filter(|(_, det)| det.band != Band::Hidden)
+                .map(|(i, det)| (FormId(people[*i].id), *det)),
+        );
     }
     let covered = fnv_game::detection::masked(player_noise, player_cover);
     if covered != state.covered {

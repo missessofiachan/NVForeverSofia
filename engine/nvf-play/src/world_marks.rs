@@ -488,6 +488,12 @@ struct StealthHudSlot {
     fill: Entity,
 }
 
+type StealthInputs<'w> = (
+    Option<Res<'w, SimState>>,
+    Option<Res<'w, crate::script::ScriptState>>,
+    Option<Res<'w, crate::sneak_gauges::SneakGauges>>,
+);
+
 /// Ubisoft-style stealth detection HUD (entity-pooled for zero per-frame ECS churn):
 /// - Directional detection bars on a ring around the center crosshair pointing toward every
 ///   suspicious/detected NPC (even behind or off-screen), growing and shifting white → amber → red.
@@ -495,8 +501,7 @@ struct StealthHudSlot {
 #[allow(clippy::too_many_arguments)]
 fn draw_stealth_hud(
     mut commands: Commands,
-    sim: Option<Res<SimState>>,
-    script: Option<Res<crate::script::ScriptState>>,
+    (sim, script, gauges): StealthInputs,
     objectives: Option<Res<crate::compass::ObjectiveWorldTargets>>,
     state: Res<State<PlayState>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
@@ -521,10 +526,7 @@ fn draw_stealth_hud(
             let right = ct.right().as_vec3();
             let max_range = effective_stealth_range(objectives.as_deref());
 
-            for (&(detector, target), &(det, _)) in &rt.game.detection.pairs {
-                if target != fnv_sim::FormId::PLAYER_REF || det.band == fnv_game::detection::Band::Hidden {
-                    continue;
-                }
+            for &(detector, det) in gauges.as_deref().map(|g| g.watchers.as_slice()).unwrap_or_default() {
                 if rt.game.is_dead(detector) {
                     continue;
                 }
@@ -644,7 +646,7 @@ fn draw(
     mates: Res<SocialMates>,
     heads: Res<crate::emotes::MateHeads>,
     loc: Option<Res<Location>>,
-    (sim, script): (Option<Res<SimState>>, Option<Res<crate::script::ScriptState>>),
+    (sim, script, gauges): StealthInputs,
     state: Res<State<PlayState>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -722,10 +724,7 @@ fn draw(
         }
         if fnv_sim::sofia_stealth::stealth_indicators() {
             if let (Some(rt), Some(sim_ref)) = (script.as_deref().and_then(|s| s.rt.as_ref()), sim.as_deref()) {
-                for (&(detector, target), &(det, _)) in &rt.game.detection.pairs {
-                    if target != fnv_sim::FormId::PLAYER_REF || det.band == fnv_game::detection::Band::Hidden {
-                        continue;
-                    }
+                for &(detector, det) in gauges.as_deref().map(|g| g.watchers.as_slice()).unwrap_or_default() {
                     if rt.game.is_dead(detector) {
                         continue;
                     }

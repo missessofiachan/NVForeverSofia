@@ -130,7 +130,13 @@ pub fn prebuild_cancellable_with_progress(
         return Ok(None);
     }
     progress(BuildStage::WritingCache);
-    store(path, &key(lo), &graph)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    store_cancellable(path, &key(lo), &graph, cancel)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     Ok(Some(graph))
 }
 
@@ -231,6 +237,15 @@ fn load(path: &Path, cache_key: &str) -> Result<Option<NavGraph>, String> {
 }
 
 fn store(path: &Path, cache_key: &str, graph: &NavGraph) -> Result<(), String> {
+    store_cancellable(path, cache_key, graph, &AtomicBool::new(false))
+}
+
+fn store_cancellable(
+    path: &Path,
+    cache_key: &str,
+    graph: &NavGraph,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let bytes = postcard::to_allocvec(graph).map_err(|e| format!("cannot encode graph: {e}"))?;
     if bytes.len() as i64 > MAX_GRAPH_BYTES {
         return Err(format!(
@@ -241,6 +256,9 @@ fn store(path: &Path, cache_key: &str, graph: &NavGraph) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     let mut connection = Connection::open(path).map_err(|e| e.to_string())?;
     connection
         .busy_timeout(std::time::Duration::from_secs(5))
@@ -250,6 +268,9 @@ fn store(path: &Path, cache_key: &str, graph: &NavGraph) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let tx = connection.transaction().map_err(|e| e.to_string())?;
     let checksum = fnv_util::sha256::digest(&bytes);
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS nav_graph (
             cache_key TEXT PRIMARY KEY,
@@ -259,6 +280,9 @@ fn store(path: &Path, cache_key: &str, graph: &NavGraph) -> Result<(), String> {
         );",
     )
     .map_err(|e| e.to_string())?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     tx.execute(
         "INSERT INTO nav_graph (cache_key, format_version, payload, checksum)
          VALUES (?1, ?2, ?3, ?4)
@@ -269,6 +293,9 @@ fn store(path: &Path, cache_key: &str, graph: &NavGraph) -> Result<(), String> {
         params![cache_key, FORMAT_VERSION, bytes, checksum.as_slice()],
     )
     .map_err(|e| e.to_string())?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     tx.commit().map_err(|e| e.to_string())
 }
 
@@ -329,6 +356,16 @@ mod tests {
         assert_eq!(loaded.tris.len(), 1);
         assert_eq!(loaded.vertices.len(), 3);
         assert!(load(&path, "different-load-order").unwrap().is_none());
+    }
+
+    #[test]
+    fn cancelled_store_does_not_commit_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nav.sqlite");
+        let graph = NavGraph::assemble(&[]);
+        let cancel = AtomicBool::new(true);
+        store_cancellable(&path, "cancelled", &graph, &cancel).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

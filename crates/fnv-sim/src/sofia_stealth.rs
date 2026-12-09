@@ -170,21 +170,37 @@ pub fn set_stealth_dir_ring(on: bool) {
     STEALTH_DIR_RING.store(on, Ordering::Relaxed);
 }
 
-static BUSH_VOLUMES: OnceLock<Mutex<Vec<([f32; 3], f32)>>> = OnceLock::new();
+struct BushVolume {
+    pos: [f32; 3],
+    radius: f32,
+    cell: u64,
+}
+
+static BUSH_VOLUMES: OnceLock<Mutex<Vec<BushVolume>>> = OnceLock::new();
 static HAS_BUSHES: AtomicBool = AtomicBool::new(false);
 
 /// Register a bush/foliage concealment volume `(center_pos, radius)` when a cell spawns.
-pub fn register_bush_volume(pos: [f32; 3], radius: f32) {
+pub fn register_bush_volume(pos: [f32; 3], radius: f32, cell: u64) {
     let list = BUSH_VOLUMES.get_or_init(|| Mutex::new(Vec::new()));
     if let Ok(mut guard) = list.lock() {
-        if guard.iter().any(|(p, _)| (p[0] - pos[0]).abs() < 4.0 && (p[1] - pos[1]).abs() < 4.0) {
+        if guard.iter().any(|v| v.cell == cell && (v.pos[0] - pos[0]).abs() < 4.0 && (v.pos[1] - pos[1]).abs() < 4.0) {
             return;
         }
         if guard.len() >= 4096 {
             guard.drain(..1024);
         }
-        guard.push((pos, radius));
+        guard.push(BushVolume { pos, radius, cell });
         HAS_BUSHES.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn clear_bush_volumes(cell: u64) {
+    let Some(list) = BUSH_VOLUMES.get() else {
+        return;
+    };
+    if let Ok(mut guard) = list.lock() {
+        guard.retain(|v| v.cell != cell);
+        HAS_BUSHES.store(!guard.is_empty(), Ordering::Relaxed);
     }
 }
 
@@ -199,11 +215,11 @@ pub fn in_bush_concealment(feet: [f32; 3]) -> bool {
     let Ok(guard) = list.lock() else {
         return false;
     };
-    guard.iter().any(|&(p, r)| {
-        let dx = feet[0] - p[0];
-        let dy = feet[1] - p[1];
-        let dz = feet[2] - p[2];
-        dx * dx + dy * dy <= r * r && dz >= -50.0 && dz <= r + 40.0
+    guard.iter().any(|v| {
+        let dx = feet[0] - v.pos[0];
+        let dy = feet[1] - v.pos[1];
+        let dz = feet[2] - v.pos[2];
+        dx * dx + dy * dy <= v.radius * v.radius && dz >= -50.0 && dz <= v.radius + 40.0
     })
 }
 
@@ -273,6 +289,17 @@ pub fn tick_impact_lures(dt: f32) -> bool {
     } else {
         false
     }
+}
+
+/// Snapshot active distraction lures for one simulation tick.
+pub fn impact_lures_snapshot() -> Vec<StealthLure> {
+    if !stealth_lures() || !HAS_ACTIVE_LURES.load(Ordering::Relaxed) {
+        return Vec::new();
+    }
+    LURE_QUEUE
+        .get()
+        .and_then(|lures| lures.lock().ok().map(|q| q.clone()))
+        .unwrap_or_default()
 }
 
 /// Return the nearest active distraction lure within range of `npc_pos` (read-only; call
@@ -412,6 +439,19 @@ pub fn responders_for_priority(count: usize, priority: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bush_volumes_are_removed_by_cell() {
+        clear_bush_volumes(100);
+        clear_bush_volumes(101);
+        register_bush_volume([10.0, 20.0, 30.0], 75.0, 100);
+        register_bush_volume([100.0, 100.0, 30.0], 75.0, 101);
+        assert!(in_bush_concealment([10.0, 20.0, 30.0]));
+        clear_bush_volumes(100);
+        assert!(!in_bush_concealment([10.0, 20.0, 30.0]));
+        assert!(in_bush_concealment([100.0, 100.0, 30.0]));
+        clear_bush_volumes(101);
+    }
 
     #[test]
     fn angular_weight_full_in_fovea_and_zero_outside() {

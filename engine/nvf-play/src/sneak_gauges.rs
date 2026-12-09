@@ -67,6 +67,8 @@ pub struct SneakGauges {
     pub noise: f32,
     /// The sound cover at the player, in the same units (0: none; [`crate::sound_cover`]).
     pub cover: f32,
+    /// Actors currently noticing or detecting the player, refreshed by the detection pass.
+    pub watchers: Vec<(fnv_sim::FormId, fnv_game::detection::Detection)>,
     /// What the bars show now, 0–1 each, and where the cover mark stands.
     shown: [f32; 2],
     cover_shown: f32,

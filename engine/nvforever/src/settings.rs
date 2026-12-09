@@ -2501,44 +2501,50 @@ fn tick_sofia_stealth_lures(
     if *state.get() != nvf_play::PlayState::Playing || !fnv_sim::sofia_stealth::tick_impact_lures(dt) {
         return;
     }
+    let lures = fnv_sim::sofia_stealth::impact_lures_snapshot();
+    if lures.is_empty() {
+        return;
+    }
     let (Some(rt), Some(sim)) = (script.as_deref_mut().and_then(|s| s.rt.as_mut()), sim.as_deref_mut()) else {
         return;
     };
     nvf_play::script::with_world(rt, sim, |rt| {
         let g = &mut rt.game;
         let placed = g.world.placed;
-        let actors: Vec<fnv_sim::FormId> = g
+        let mut closest: Option<(fnv_sim::FormId, [f32; 3], [f32; 3], f32)> = None;
+        for &r in g
             .loaded_cells
             .iter()
             .filter_map(|c| placed.by_cell.get(c))
             .flatten()
-            .copied()
-            .filter(|r| *r != fnv_sim::FormId::PLAYER_REF && placed.get(*r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE")))
-            .collect();
-        for r in actors {
-            if !g.present(r) || g.is_dead(r) || g.extra.get(&r).is_some_and(|e| e.teammate) {
-                continue;
-            }
-            if g.in_combat_with(fnv_sim::FormId::PLAYER_REF, r) {
+        {
+            if r == fnv_sim::FormId::PLAYER_REF
+                || !placed.get(r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE"))
+                || !g.present(r)
+                || g.is_dead(r)
+                || g.extra.get(&r).is_some_and(|e| e.teammate)
+                || g.in_combat_with(fnv_sim::FormId::PLAYER_REF, r)
+            {
                 continue;
             }
             let Some(pos) = g.world.peek(r).map(|s| s.pos) else { continue };
-            if let Some(lure) = fnv_sim::sofia_stealth::nearest_impact_lure(pos) {
-                let dx = lure[0] - pos[0];
-                let dy = lure[1] - pos[1];
-                let dist = dx.hypot(dy);
-                if dist > 48.0 {
-                    let yaw = dx.atan2(dy);
-                    let step = (90.0 * dt).min(dist - 48.0);
-                    let nx = pos[0] + (dx / dist) * step;
-                    let ny = pos[1] + (dy / dist) * step;
-                    if let Ok(s) = g.world.get(r) {
-                        s.pos[0] = nx;
-                        s.pos[1] = ny;
-                        s.rot[2] = yaw;
-                    }
+            for lure in &lures {
+                let dist = (lure.pos[0] - pos[0]).hypot(lure.pos[1] - pos[1]);
+                if dist <= lure.range && closest.as_ref().is_none_or(|(_, _, _, best)| dist < *best) {
+                    closest = Some((r, pos, lure.pos, dist));
                 }
-                break; // Single-responder: only draw the nearest unaware guard.
+            }
+        }
+        let Some((r, pos, lure, dist)) = closest else { return };
+        if dist > 48.0 {
+            let dx = lure[0] - pos[0];
+            let dy = lure[1] - pos[1];
+            let yaw = dx.atan2(dy);
+            let step = (90.0 * dt).min(dist - 48.0);
+            if let Ok(s) = g.world.get(r) {
+                s.pos[0] += (dx / dist) * step;
+                s.pos[1] += (dy / dist) * step;
+                s.rot[2] = yaw;
             }
         }
     });

@@ -3,6 +3,7 @@
 use rapier3d::prelude::SharedShape;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 const FORMAT_VERSION: i64 = 1;
@@ -11,6 +12,7 @@ const MAX_TOTAL_BYTES: i64 = 256 * 1024 * 1024;
 
 pub struct CookedShapeCache {
     connection: Mutex<Connection>,
+    maintenance_writes: AtomicU64,
 }
 
 impl CookedShapeCache {
@@ -41,6 +43,7 @@ impl CookedShapeCache {
             .map_err(|e| e.to_string())?;
         Ok(CookedShapeCache {
             connection: Mutex::new(connection),
+            maintenance_writes: AtomicU64::new(0),
         })
     }
 
@@ -139,9 +142,12 @@ impl CookedShapeCache {
             total -= old_size;
         }
         tx.commit().map_err(|e| e.to_string())?;
-        connection
-            .execute_batch("PRAGMA incremental_vacuum(256); PRAGMA wal_checkpoint(PASSIVE);")
-            .map_err(|e| e.to_string())?;
+        let writes = self.maintenance_writes.fetch_add(1, Ordering::Relaxed);
+        if writes % 64 == 63 {
+            connection
+                .execute_batch("PRAGMA incremental_vacuum(256); PRAGMA wal_checkpoint(PASSIVE);")
+                .map_err(|e| e.to_string())?;
+        }
         Ok(true)
     }
 

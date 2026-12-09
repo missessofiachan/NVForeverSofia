@@ -1151,6 +1151,7 @@ fn finish_cell(commands: &mut Commands, streamer: &mut Streamer, c: (i32, i32), 
 /// Hide a cell that has gone and queue it for despawning in slices ([`despawn_dying`]). It
 /// is no `RenderCell` from now on, so nvf-play no longer draws into it.
 fn retire(commands: &mut Commands, dying: &mut Vec<Entity>, e: Entity) {
+    fnv_sim::sofia_stealth::clear_bush_volumes(e.to_bits());
     commands.entity(e).insert(Visibility::Hidden).remove::<RenderCell>();
     dying.push(e);
 }
@@ -1186,6 +1187,7 @@ fn despawn_dying_up_to(commands: &mut Commands, dying: &mut Vec<Entity>, childre
 /// Despawn retired cells at once (behind a loading screen).
 fn despawn_all_dying(commands: &mut Commands, dying: &mut Vec<Entity>) {
     for e in dying.drain(..) {
+        fnv_sim::sofia_stealth::clear_bush_volumes(e.to_bits());
         commands.entity(e).try_despawn();
     }
 }
@@ -2730,7 +2732,7 @@ fn spawn_ref(
                 || low.contains("plants\\")
         });
     if is_foliage {
-        fnv_sim::sofia_stealth::register_bush_volume(p.position, 75.0 * p.scale.clamp(0.5, 2.5));
+        fnv_sim::sofia_stealth::register_bush_volume(p.position, 75.0 * p.scale.clamp(0.5, 2.5), cell_e.to_bits());
     }
     if light
         && crate::lights::spawn_light(

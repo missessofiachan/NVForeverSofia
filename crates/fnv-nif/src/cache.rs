@@ -22,6 +22,7 @@ const MAGIC: &[u8; 8] = b"NVFNIF01";
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+static CACHE_SIZE_ESTIMATE: AtomicU64 = AtomicU64::new(0);
 
 /// VFS source metadata identifying the exact NIF bytes without hashing the file contents.
 #[derive(Debug, Clone, Copy)]
@@ -108,7 +109,12 @@ pub fn store(dir: &Path, key: &SourceKey<'_>, raw_len: u64, file: &NifFile, deco
         let _ = std::fs::remove_file(&tmp);
         return;
     }
-    enforce_budget(dir);
+    let previous = CACHE_SIZE_ESTIMATE.fetch_add(total_len, Ordering::Relaxed);
+    let estimate = previous.saturating_add(total_len);
+    if previous == 0 || estimate >= MAX_TOTAL_BYTES {
+        let total = enforce_budget(dir);
+        CACHE_SIZE_ESTIMATE.store(total, Ordering::Relaxed);
+    }
 }
 
 fn entry_path(dir: &Path, key: &SourceKey<'_>) -> PathBuf {
@@ -139,8 +145,8 @@ fn fnv_update(mut h: u64, bytes: &[u8]) -> u64 {
     h
 }
 
-fn enforce_budget(dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+fn enforce_budget(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     let mut files: Vec<(PathBuf, u64, u128)> = Vec::new();
     let mut total = 0u64;
     for entry in rd.flatten() {
@@ -155,7 +161,7 @@ fn enforce_budget(dir: &Path) {
         files.push((path, len, mtime));
     }
     if total <= MAX_TOTAL_BYTES {
-        return;
+        return total;
     }
     files.sort_by_key(|(_, _, mtime)| *mtime);
     for (path, len, _) in files {
@@ -166,6 +172,7 @@ fn enforce_budget(dir: &Path) {
             total = total.saturating_sub(len);
         }
     }
+    total
 }
 
 struct Writer<'a>(&'a mut Vec<u8>);

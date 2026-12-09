@@ -4332,12 +4332,17 @@ pub(crate) fn fire(
         let mut actor_spread = spread::actor_spread(&c.rules, &c.tuning, &w, &stance) * wobble(script.as_deref(), FormId::PLAYER_REF);
         let (mut actor_spread_val, _) = player_weapon_perk(script.as_deref_mut(), &mut sim, fnv_game::perks::CALCULATE_GUN_SPREAD, id, actor_spread);
         let mut cone = spread::cone_deg(actor_spread_val.max(0.0), c.kick.bloom, &w, &effects);
-        let bloom_shots = if fired_now {
-            fnv_sim::realistic_gunplay::record_player_shot(id.0)
+        let realistic_spread = fnv_sim::realistic_gunplay::realistic_spread();
+        let bloom_shots = if realistic_spread {
+            if fired_now {
+                fnv_sim::realistic_gunplay::record_player_shot(id.0)
+            } else {
+                fnv_sim::realistic_gunplay::tick_player_spread(dt, id.0)
+            }
         } else {
-            fnv_sim::realistic_gunplay::tick_player_spread(dt, id.0)
+            0
         };
-        if fnv_sim::realistic_gunplay::realistic_spread() {
+        if realistic_spread {
             let mult = fnv_sim::realistic_gunplay::compute_spread_multiplier(&fnv_sim::realistic_gunplay::SpreadInputs {
                 ads: stance.aiming,
                 meets_skill_req: stance.skill >= w.skill_req as f32,
@@ -4596,22 +4601,22 @@ pub(crate) fn fire(
                     }
                 }
                 stats.projectiles += shots.len() as u32;
+                let ballistic = fnv_sim::realistic_gunplay::realistic_ballistics()
+                    .then(|| shots.first())
+                    .flatten()
+                    .filter(|p| p.motion == Motion::Missile && p.explosion.is_none() && !p.mine)
+                    .map(|p| fnv_sim::realistic_gunplay::resolve_ballistic_profile(
+                        projectile.and_then(|pr| pr.edid.as_deref()),
+                        p.speed,
+                        chain.projectiles_per_shot.min(255) as u8,
+                        w.base_damage as f32,
+                        fnv_sim::realistic_gunplay::pbb_overrides(),
+                    ));
                 // ShowOff's SetProjectileTracerChanceOverride and SetForceDrawHitscanProjectiles.
                 let (tracer_over, draw_hitscan) = shot_switches(script.as_deref());
                 for mut p in shots {
                     let mut drag = 0.0;
-                    if fnv_sim::realistic_gunplay::realistic_ballistics()
-                        && p.motion == Motion::Missile
-                        && p.explosion.is_none()
-                        && !p.mine
-                    {
-                        let prof = fnv_sim::realistic_gunplay::resolve_ballistic_profile(
-                            projectile.and_then(|pr| pr.edid.as_deref()),
-                            p.speed,
-                            chain.projectiles_per_shot.min(255) as u8,
-                            w.base_damage as f32,
-                            fnv_sim::realistic_gunplay::pbb_overrides(),
-                        );
+                    if let Some(prof) = ballistic {
                         drag = prof.drag;
                         p.hitscan = false;
                         p.speed = prof.muzzle_speed;
@@ -6204,21 +6209,21 @@ fn actor_attacks(
         let probe_created = ps.len();
         let (tracer_over, draw_hitscan) = shot_switches(script.as_deref());
         let npc_base_damage = c.forms.weapons.get(&s.weapon).map_or(15.0, |w| w.base_damage as f32);
+        let npc_ballistic = (fnv_sim::realistic_gunplay::realistic_ballistics()
+            && fnv_sim::realistic_gunplay::npc_ballistics())
+            .then(|| ps.first())
+            .flatten()
+            .filter(|p| p.motion == Motion::Missile && p.explosion.is_none() && !p.mine)
+            .map(|p| fnv_sim::realistic_gunplay::resolve_ballistic_profile(
+                projectile.and_then(|pr| pr.edid.as_deref()),
+                p.speed,
+                chain.projectiles_per_shot.min(255) as u8,
+                npc_base_damage,
+                fnv_sim::realistic_gunplay::pbb_overrides(),
+            ));
         for mut p in ps {
             let mut drag = 0.0;
-            if fnv_sim::realistic_gunplay::realistic_ballistics()
-                && fnv_sim::realistic_gunplay::npc_ballistics()
-                && p.motion == Motion::Missile
-                && p.explosion.is_none()
-                && !p.mine
-            {
-                let prof = fnv_sim::realistic_gunplay::resolve_ballistic_profile(
-                    projectile.and_then(|pr| pr.edid.as_deref()),
-                    p.speed,
-                    chain.projectiles_per_shot.min(255) as u8,
-                    npc_base_damage,
-                    fnv_sim::realistic_gunplay::pbb_overrides(),
-                );
+            if let Some(prof) = npc_ballistic {
                 drag = prof.drag;
                 p.hitscan = false;
                 p.speed = prof.muzzle_speed;
@@ -6713,6 +6718,9 @@ fn fly(
         }
         return;
     }
+    let ballistics_drag = fnv_sim::realistic_gunplay::ballistics_drag();
+    let overpenetration = fnv_sim::realistic_gunplay::overpenetration();
+    let overpen_max_targets = fnv_sim::realistic_gunplay::overpen_max_targets();
     // Shots whose flight ended this frame without a hit to deliver: their references go.
     let mut over: Vec<(FormId, f32)> = Vec::new();
     // The gas clouds (#2687) and scripted Projectile Zone primitives (XTRI 23, #3662)
@@ -6765,7 +6773,7 @@ fn fly(
             let line = move |to: V3, life: f32| Mark { follow, ..Mark::tracer(seen_before, to, life) };
             let touched_before = f.p.first_contact.is_some();
             let first = f.p.age == 0.0;
-            if f.drag > 0.0 && fnv_sim::realistic_gunplay::ballistics_drag() {
+            if f.drag > 0.0 && ballistics_drag {
                 f.p.vel = fnv_sim::realistic_gunplay::apply_ballistic_drag(f.p.vel, f.drag, dt);
                 f.p.speed = vec::len(f.p.vel);
             }
@@ -6938,7 +6946,7 @@ fn fly(
                         let since = c.time - f.p.age;
                         c.pending.push(Pending { due: c.time + delay, actor, part, object, point, dir, normal, material, projectiles: f.projectiles_per_shot, force: f.force, by: f.by, rref: f.rref.take(), since, speed_mult: f.speed_mult, damage_scale: f.overpen_damage_scale });
                         // DT-based Armor Penetration & Over-Penetration (`sofia-overpenetration`).
-                        if fnv_sim::realistic_gunplay::overpenetration()
+                        if overpenetration
                             && f.p.motion == Motion::Missile
                             && f.p.explosion.is_none()
                             && !f.p.mine
@@ -6981,7 +6989,7 @@ fn fly(
                                         target_dt,
                                         body_resistance: fnv_sim::realistic_gunplay::body_resistance(is_large_creature, is_limb),
                                         hits_so_far: (f.overpen_hit.len() as u32) + 1,
-                                        max_targets: fnv_sim::realistic_gunplay::overpen_max_targets(),
+                                        max_targets: overpen_max_targets,
                                         seed: (f.id as u32) ^ (aid as u32),
                                     },
                                 );
