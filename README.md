@@ -267,8 +267,8 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 | **Wall-attenuated hearing** | `sofia-stealth-hearing` | Walls muffle sound (`0.4x`), faint sounds trigger a glance rather than full alert, and distant sounds carry location error. |
 | **Silent crouch footsteps** | `sofia-stealth-silent-crouch` | Crouching silences footsteps; only fast movement or sprinting is audible. |
 | **Quiet walking footsteps** | `sofia-stealth-quiet-walk` | Walking instead of running reduces footstep noise (`0.65x` while sneaking, `0.75x` while standing). |
-| **Smart search & single-responder** | `sofia-stealth-smart-search` | NPCs predict lost-target movement along velocity, search outward in sectors, and send a single guard for low-priority noises. |
-| **Corpse discovery alerts** | `sofia-stealth-body-discovery` | Guards spotting a dead comrade enter heightened search/alert mode. |
+| **Smart search & single-responder** | `sofia-stealth-smart-search` | Lost searches expand outward by sector, and low-priority noises send only the nearest eligible guard. |
+| **Corpse discovery alerts** | `sofia-stealth-body-discovery` | A guard spotting a corpse raises a search alarm at the body, then remembers that discovery for 60 seconds. |
 
 </details>
 

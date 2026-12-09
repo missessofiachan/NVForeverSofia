@@ -645,7 +645,18 @@ impl Ai {
                             let indoors = matches!(space, Space::Interior(_));
                             let gs = game.group_settings();
                             let radii = if indoors { gs.search_interior } else { gs.search_exterior };
-                            let r = if game.searches_done(actor, alarm.owner) == 0 { radii[0] } else { radii[1] };
+                            let ordinary = if game.searches_done(actor, alarm.owner) == 0 {
+                                radii[0]
+                            } else {
+                                radii[1]
+                            };
+                            let progress = points as f32 / SEARCH_POINTS as f32;
+                            let r = if fnv_sim::sofia_stealth::stealth_smart_search() {
+                                radii[0]
+                                    + (radii[1] - radii[0]).max(0.0) * progress.clamp(0.0, 1.0)
+                            } else {
+                                ordinary
+                            };
                             let share = std::f32::consts::TAU / party.max(1) as f32;
                             let angle = share * (index as f32 + self.social.rng.range(0.0, 1.0));
                             let d = self.social.rng.range(0.4, 1.0) * r;

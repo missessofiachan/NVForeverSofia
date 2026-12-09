@@ -294,8 +294,15 @@ impl Settings {
                 visual *= (0.35 + 0.65 * norm_light as f64) * det_scale;
             }
         }
-        if seen && fnv_sim::sofia_stealth::stealth_actions() && s.action_sound > 0.0 {
-            visual *= fnv_sim::sofia_stealth::action_multiplier(false, false, true, 1.75) as f64;
+        if seen && fnv_sim::sofia_stealth::stealth_actions()
+            && (s.weapon_drawn || s.dragging_body || s.action_sound > 0.0)
+        {
+            visual *= fnv_sim::sofia_stealth::action_multiplier(
+                s.weapon_drawn,
+                s.dragging_body,
+                s.action_sound > 0.0,
+                1.75,
+            ) as f64;
         }
 
         // Skills.
@@ -451,6 +458,8 @@ pub struct Situation {
     pub sneaking: bool,
     /// The loudest action sound the target made this moment (a shot: 100, 50 or 10).
     pub action_sound: f64,
+    pub weapon_drawn: bool,
+    pub dragging_body: bool,
     /// The loudest sound of the world heard where the target is, in the units of its noise
     /// ([`Settings::noise`]); a noise under it is not heard ([`masked`], #2688). 0: none.
     pub sound_cover: f64,

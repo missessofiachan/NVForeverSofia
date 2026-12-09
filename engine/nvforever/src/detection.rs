@@ -227,6 +227,7 @@ pub struct DetectionState {
     /// Whether the player's noise was under the sound cover at the last measurement
     /// (#2688): told in the log when it changes.
     covered: bool,
+    discovered_bodies: HashMap<(u32, u32), f32>,
     /// Where each actor was at the last measurement, and when (elapsed seconds).
     last: HashMap<u32, ([f32; 3], f32)>,
     /// Each actor's compass heading at the last measurement, and when.
@@ -773,6 +774,7 @@ type Inputs<'w> = (
     Option<Res<'w, Combat>>,
     Option<Res<'w, SkyState>>,
     Option<Res<'w, Flashlight>>,
+    Option<Res<'w, nvf_play::grab::GrabState>>,
 );
 
 /// A shot, heard at the next measurement: its loudness is the sound level of the weapon
@@ -811,7 +813,7 @@ fn measure(
     mut script: Option<ResMut<ScriptState>>,
     mut sim: Option<ResMut<SimState>>,
     mut phys: Option<ResMut<PhysState>>,
-    (player, intent, control, location, combat, sky, flashlight): Inputs,
+    (player, intent, control, location, combat, sky, flashlight, grab): Inputs,
     mut shots: MessageReader<ShotFired>,
     (mut impacts, mut hits, mut booms, mut puppet_shots): (MessageReader<ImpactFx>, MessageReader<ActorHit>, MessageReader<ExplosionFx>, MessageReader<crate::coop::PuppetShot>),
     (sfx, visuals): (Option<Res<Sfx>>, Option<Res<ShotVisuals>>),
@@ -920,6 +922,11 @@ fn measure(
     };
     let mut people = Vec::new();
     let player_run_mode = !intent.as_deref().is_some_and(|i| i.walk);
+    let player_weapon_drawn = control.as_deref().is_some_and(|c| c.weapon_out);
+    let player_dragging_body = grab
+        .as_deref()
+        .and_then(|g| g.held.as_ref())
+        .is_some_and(|h| matches!(h.on, fnv_phys::GripOn::Ragdoll(_)));
     let pspeed = motion(FormId::PLAYER_REF.0, player.feet, &mut state.last);
     // The player moves (footsteps, for the sound term and IsMoving) only while it walks or
     // runs by its own controls: being set down, settling on the floor after a placement or
@@ -1108,6 +1115,7 @@ fn measure(
     let check = sight_check();
     let world = world.as_deref();
     let impacts = std::mem::take(&mut state.impacts);
+    let player_impact = impacts.iter().any(|(_, by, _)| *by == FormId::PLAYER_REF.0);
     let explosions = std::mem::take(&mut state.explosions);
     let flying: Vec<_> = std::mem::take(&mut state.flying).into_values().collect();
     let mut raised = [0usize; 3];
@@ -1118,6 +1126,7 @@ fn measure(
     let player_shot = shots.get(&FormId::PLAYER_REF.0).copied().unwrap_or(0.0);
     let mut player_noise = 0.0;
     let mut player_cover = 0.0;
+    let mut discovered_this_round = Vec::new();
     let (alert_changes, barks, held, companions) = with_world(rt, sim, |rt| {
         let g = &mut rt.game;
         // The player's own noise, for the sneak gauges (nvf_play::sneak_gauges).
@@ -1251,6 +1260,59 @@ fn measure(
         // The bodies the camera sees: player.GetLineOfSight on a dead actor (#3232).
         let seen = bodies_seen(people[0].camera, &bodies, |asks| sights(phys.as_deref_mut(), land, world, exterior, asks, &mut counts));
         g.set_camera_sights(seen);
+        let body_sight = if fnv_sim::sofia_stealth::stealth_body_discovery() {
+            let mut candidates = Vec::new();
+            for (detector, person) in people.iter().enumerate().skip(1) {
+                let remembered = &state.discovered_bodies;
+                let nearest = bodies
+                    .iter()
+                    .filter(|(id, at)| {
+                        remembered
+                            .get(&(person.id, *id))
+                            .is_none_or(|until| now >= *until)
+                            && distance(person.feet, *at) <= reach
+                            && in_view(person.view, person.forward, *at)
+                    })
+                    .min_by(|(_, a), (_, b)| {
+                        distance(person.feet, *a).total_cmp(&distance(person.feet, *b))
+                    });
+                if let Some(&(body, at)) = nearest {
+                    candidates.push((detector, body, person.eyes, at));
+                }
+            }
+            let asks: Vec<_> = candidates
+                .iter()
+                .map(|(_, _, eyes, at)| (*eyes, [*at, *at]))
+                .collect();
+            candidates
+                .into_iter()
+                .zip(sights(
+                    phys.as_deref_mut(),
+                    land,
+                    world,
+                    exterior,
+                    &asks,
+                    &mut counts,
+                ))
+                .filter_map(|((detector, body, _, _), clear)| clear.then_some((detector, body)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for (detector, body) in body_sight {
+            let Some(at) = bodies.iter().find_map(|(id, at)| (*id == body).then_some(*at)) else {
+                continue;
+            };
+            if g.would_attack(FormId(people[detector].id), FormId::PLAYER_REF) {
+                g.queue_detection_event(DetectionEvent {
+                    owner: FormId::PLAYER_REF,
+                    at,
+                    level: 75.0,
+                    kind: EventType::Generic,
+                });
+                discovered_this_round.push((people[detector].id, body));
+            }
+        }
         for (k, &(i, j)) in ordered.iter().enumerate() {
             let (d, t) = (&people[i], &people[j]);
             let by_player = i == 0;
@@ -1288,6 +1350,8 @@ fn measure(
                 running: t.running,
                 sneaking: t.sneaking,
                 action_sound: shots.get(&t.id).copied().unwrap_or(0.0) * f64::from(diff_hear),
+                weapon_drawn: j == 0 && player_weapon_drawn,
+                dragging_body: j == 0 && player_dragging_body,
                 sound_cover: if j == 0 { player_cover } else { 0.0 },
                 detector_alert: alert,
                 detector_asleep: !by_player && g.asleep(FormId(d.id)),
@@ -1344,12 +1408,19 @@ fn measure(
         let (_, diff_hear_ev, _) = sofia_difficulty;
         let mut hearers: Vec<(usize, usize, f32)> = Vec::new();
         for (e, ev) in evs.iter().enumerate() {
+            let start = hearers.len();
             let ev_reach = if ev.owner == FormId::PLAYER_REF { reach * diff_hear_ev } else { reach };
             for (i, d) in people.iter().enumerate().skip(1) {
                 let dist = distance(d.feet, ev.at);
                 if FormId(d.id) != ev.owner && dist <= ev_reach {
                     hearers.push((e, i, dist));
                 }
+            }
+            if fnv_sim::sofia_stealth::stealth_smart_search()
+                && ev.level < settings.sound_normal
+            {
+                hearers[start..].sort_by(|a, b| a.2.total_cmp(&b.2));
+                hearers.truncate(start + 1);
             }
         }
         let asks: Vec<_> = hearers.iter().map(|&(e, i, _)| (people[i].eyes, [evs[e].at, evs[e].at])).collect();
@@ -1411,9 +1482,28 @@ fn measure(
         let companions: HashSet<u32> = player_bands.iter().map(|(i, _)| people[*i].id).filter(|&id| g.with_player(FormId(id))).collect();
         (changes.into_iter().zip(why).collect::<Vec<_>>(), std::mem::take(&mut g.awareness.barks), held.len(), companions)
     });
+    state
+        .discovered_bodies
+        .retain(|_, until| *until > now);
+    for pair in &discovered_this_round {
+        state
+            .discovered_bodies
+            .insert(*pair, now + 60.0);
+    }
     if let Some(g) = gauges.as_deref_mut() {
         g.noise = player_noise as f32;
         g.cover = player_cover as f32;
+        g.noise_kind = if player_shot > 0.0 {
+            nvf_play::sneak_gauges::NoiseKind::Gunshot
+        } else if player_impact {
+            nvf_play::sneak_gauges::NoiseKind::Impact
+        } else if people[0].moving {
+            nvf_play::sneak_gauges::NoiseKind::Footsteps
+        } else {
+            nvf_play::sneak_gauges::NoiseKind::Silent
+        };
+        g.noise_audible = !fnv_game::detection::masked(player_noise, player_cover)
+            && player_noise > 0.0;
         g.watchers.clear();
         g.watchers.extend(
             player_bands

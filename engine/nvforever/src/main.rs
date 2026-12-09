@@ -1618,7 +1618,6 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         }
     };
     args.data = Some(install.data.clone());
-    fnv_sim::realistic_gunplay::initialize_pbb_overrides(&install.data.join("Config/PBB"));
     setup::install_fonts(&install, cjk_font_path);
     // Every `fnv_install::guard_write` from here on refuses writes into this install,
     // also where the writer has none at hand (saves, test aids; #994).
@@ -1958,6 +1957,15 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         Ok(g) => g,
         Err(e) => return fail(e),
     };
+    let mut pbb = fnv_sim::realistic_gunplay::PbbOverrides::default();
+    for path in game.vfs.paths(|path| path.starts_with("config\\pbb\\") && path.ends_with(".ini")) {
+        if let Some(Ok(bytes)) = game.vfs.read(&path) {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                pbb.parse_ini(text);
+            }
+        }
+    }
+    fnv_sim::realistic_gunplay::initialize_pbb_overrides(pbb);
     // A damaged archive stops the start (owner 2026-10-25): the player is told which one
     // and why, and no save or world loads with its assets missing. A file inside a
     // readable archive that fails later is only that file's error.

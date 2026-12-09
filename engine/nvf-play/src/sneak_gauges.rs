@@ -49,6 +49,27 @@ const GAP: f32 = 5.0;
 const LIGHT_FOLLOW: f32 = 0.5;
 /// Segments of each bar [design: as the stealth games' bars].
 const SEGMENTS: usize = 10;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoiseKind {
+    #[default]
+    Silent,
+    Footsteps,
+    Gunshot,
+    Impact,
+    Knock,
+}
+
+impl NoiseKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Silent => "SILENT",
+            Self::Footsteps => "FOOTSTEPS",
+            Self::Gunshot => "GUNSHOT",
+            Self::Impact => "IMPACT",
+            Self::Knock => "KNOCK",
+        }
+    }
+}
 /// The piece: width, a bar's height, the row's height; its top, under the sneak word.
 const WIDTH: f32 = 220.0;
 const BAR: f32 = 10.0;
@@ -67,6 +88,8 @@ pub struct SneakGauges {
     pub noise: f32,
     /// The sound cover at the player, in the same units (0: none; [`crate::sound_cover`]).
     pub cover: f32,
+    pub noise_kind: NoiseKind,
+    pub noise_audible: bool,
     /// Actors currently noticing or detecting the player, refreshed by the detection pass.
     pub watchers: Vec<(fnv_sim::FormId, fnv_game::detection::Detection)>,
     /// What the bars show now, 0–1 each, and where the cover mark stands.
@@ -150,6 +173,9 @@ struct Segment {
     k: usize,
 }
 
+#[derive(Component)]
+struct NoiseLabel;
+
 fn spawn(mut commands: Commands, root: Query<Entity, With<GaugeRoot>>, mut rebuild: crate::interface::HudRebuild) {
     // The HUD's lengths at the UI scale (`crate::interface::hud_units`, #1631).
     let _hud = crate::interface::hud_units();
@@ -176,7 +202,11 @@ fn spawn(mut commands: Commands, root: Query<Entity, With<GaugeRoot>>, mut rebui
     commands.spawn((GaugeRoot, node, Visibility::Hidden, GlobalZIndex(5))).with_children(|p| {
         for (bar, name) in ["LIGHT", "NOISE"].into_iter().enumerate() {
             p.spawn(Node { height: u(ROW), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                row.spawn((Node { width: u(LABEL), ..default() }, Text::new(name), TextFont { font_size: crate::interface::font_units(13.0), ..default() }, TextColor(amber(255.0))));
+                if bar == 1 {
+                    row.spawn((NoiseLabel, Node { width: u(LABEL), ..default() }, Text::new(name), TextFont { font_size: crate::interface::font_units(13.0), ..default() }, TextColor(amber(255.0))));
+                } else {
+                    row.spawn((Node { width: u(LABEL), ..default() }, Text::new(name), TextFont { font_size: crate::interface::font_units(13.0), ..default() }, TextColor(amber(255.0))));
+                }
                 row.spawn(Node { width: u(WIDTH - LABEL), height: u(BAR), column_gap: u(GAP), ..default() }).with_children(|segs| {
                     for k in 0..SEGMENTS {
                         segs.spawn((
@@ -198,6 +228,7 @@ fn draw(
     mut gauges: ResMut<SneakGauges>,
     mut root: Query<&mut Visibility, With<GaugeRoot>>,
     mut segments: Query<(&Segment, &mut BackgroundColor, &mut Outline)>,
+    mut noise_label: Query<&mut Text, With<NoiseLabel>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     let show = gauges.on && view.shown && view.sneak.is_some();
@@ -226,6 +257,12 @@ fn draw(
     }
     g.secs += dt;
     g.most = [g.most[0].max(g.light), g.most[1].max(g.noise)];
+    if let Ok(mut text) = noise_label.single_mut() {
+        let label = g.noise_kind.label();
+        if text.0 != label {
+            text.0 = label.into();
+        }
+    }
     // Val::Px is in logical pixels: whole physical pixels divided by the scale factor.
     let (width, offset) = windows.single().map_or((Val::Px(2.0), Val::Px(1.0)), |w| {
         let (wd, off) = SneakGauges::mark_pixels(w.physical_height() as f32, crate::interface::unit_scale());
@@ -234,7 +271,13 @@ fn draw(
     });
     for (s, mut c, mut o) in &mut segments {
         let lit = (s.k as f32 + 0.5) / SEGMENTS as f32 <= g.shown[s.bar];
-        c.0 = amber(if lit { 255.0 } else { 60.0 });
+        c.0 = if s.bar == 1 && !g.noise_audible {
+            Color::srgba(0.55, 0.55, 0.55, if lit { 1.0 } else { 0.23 })
+        } else if s.bar == 1 && g.noise_kind == NoiseKind::Gunshot {
+            Color::srgb(0.92, 0.20, 0.14).with_alpha(if lit { 1.0 } else { 0.23 })
+        } else {
+            amber(if lit { 255.0 } else { 60.0 })
+        };
         let marked = s.bar == 1 && mark == Some(s.k);
         let want = if marked { cover_colour() } else { Color::NONE };
         if o.color != want || (marked && (o.width != width || o.offset != offset)) {
@@ -276,6 +319,15 @@ mod tests {
         assert_eq!(down[0], 1.0);
         let walk = SneakGauges::step([0.0, 0.0], 0.0, 31.2, 0.1);
         assert!((walk[1] - 0.312).abs() < 1e-5);
+    }
+
+    #[test]
+    fn noise_kinds_have_hud_labels() {
+        assert_eq!(NoiseKind::Silent.label(), "SILENT");
+        assert_eq!(NoiseKind::Footsteps.label(), "FOOTSTEPS");
+        assert_eq!(NoiseKind::Gunshot.label(), "GUNSHOT");
+        assert_eq!(NoiseKind::Impact.label(), "IMPACT");
+        assert_eq!(NoiseKind::Knock.label(), "KNOCK");
     }
 
     #[test]
