@@ -187,7 +187,9 @@ pub fn register_bush_volume(pos: [f32; 3], radius: f32, cell: u64) {
             return;
         }
         if guard.len() >= 4096 {
-            guard.drain(..1024);
+            // Do not evict bushes from currently loaded cells. The cap is only a
+            // safety bound; exact cell retirement removes stale entries.
+            return;
         }
         guard.push(BushVolume { pos, radius, cell });
         HAS_BUSHES.store(true, Ordering::Relaxed);
@@ -439,6 +441,33 @@ pub fn responders_for_priority(count: usize, priority: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bush_volume_cap_does_not_evict_loaded_entries() {
+        clear_bush_volumes(900);
+        register_bush_volume([1.0, 1.0, 1.0], 75.0, 900);
+        let list = BUSH_VOLUMES.get().unwrap();
+        {
+            let mut guard = list.lock().unwrap();
+            guard.clear();
+            guard.reserve(4096);
+            for i in 0..4096u64 {
+                guard.push(BushVolume {
+                    pos: [i as f32 * 100.0, 0.0, 0.0],
+                    radius: 75.0,
+                    cell: 901,
+                });
+            }
+        }
+        register_bush_volume([500_000.0, 500_000.0, 1.0], 75.0, 902);
+        let guard = list.lock().unwrap();
+        assert_eq!(guard.len(), 4096);
+        assert!(guard.iter().any(|v| v.cell == 901 && v.pos[0] == 0.0));
+        drop(guard);
+        clear_bush_volumes(901);
+        clear_bush_volumes(902);
+        clear_bush_volumes(900);
+    }
 
     #[test]
     fn bush_volumes_are_removed_by_cell() {
