@@ -133,6 +133,9 @@ actors, `resolve_changed_at`), `engine/nvforever/src/zones.rs` (the engine's cop
   `SetZoneRespawns` supersedes any earlier session `SetZoneFlag` bit-1 override
   [design; hypothesis: original-game interaction between `SetZoneRespawns` and
   extender `SetZoneFlag` / `GetZoneRespawns`].
+- The runtime `all-cells-reset` toggle overrides this Never Resets rule and also lets
+  dead placed NPC and creature references return on a timed cell reset, even when their
+  base/template lacks the Respawn flag [design: NVForever gameplay toggle].
 
 ## 5. Engine
 

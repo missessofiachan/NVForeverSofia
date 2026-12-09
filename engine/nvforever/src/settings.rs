@@ -255,7 +255,7 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             key: "all-cells-reset",
             group: GROUP_WORLD,
             label: "All cells reset",
-            note: "On: ignores Encounter Zone 'Never Resets' flags so every cell can reset after Cell respawn hours.",
+            note: "On: ignores Encounter Zone 'Never Resets' flags and the Respawn flag so dead placed actors return after Cell respawn hours (not essential or quest targets).",
             switches: "",
             get: |_| fnv_sim::custom_tweaks::all_cells_reset(),
             set: |_, on| fnv_sim::custom_tweaks::set_all_cells_reset(on),

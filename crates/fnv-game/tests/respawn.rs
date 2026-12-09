@@ -24,6 +24,8 @@ const LIVING: u32 = 0x833;
 const FROM_TEMPLATE: u32 = 0x834;
 /// Respawn of its own; its template (LIVING) supplies the base data.
 const OWN_FLAG_IGNORED: u32 = 0x835;
+/// Alive, Essential, no Respawn: `all-cells-reset` must leave it dead.
+const ESSENTIAL_NPC: u32 = 0x836;
 const CELL_A: u32 = 0x200;
 const CELL_B: u32 = 0x201;
 const CELL_RESPAWN: u32 = 0x202;
@@ -114,6 +116,7 @@ fn plugin_bytes() -> Vec<u8> {
         npc(LIVING, "TestSettler", 30, 0, None),
         npc(FROM_TEMPLATE, "TestFiendCopy", 30, 0, Some(RESPAWN_LIVING)),
         npc(OWN_FLAG_IGNORED, "TestSettlerCopy", 30, RESPAWN, Some(LIVING)),
+        npc(ESSENTIAL_NPC, "TestBenny", 30, 0x2, None),
     ]
     .concat();
     let globs = [
@@ -124,7 +127,7 @@ fn plugin_bytes() -> Vec<u8> {
         glob(0x904, "GameDaysPassed", 1.0),
     ]
     .concat();
-    let refs: Vec<u8> = BASES.iter().enumerate().flat_map(|(i, &b)| placed(b, 100.0 * i as f32)).collect();
+    let refs: Vec<u8> = BASES.iter().chain(&[ESSENTIAL_NPC]).enumerate().flat_map(|(i, &b)| placed(b, 100.0 * i as f32)).collect();
     let safe_actor = record(b"ACHR", 0, ACTOR_SAFE, &[sub(b"NAME", RESPAWN_LIVING.to_le_bytes().to_vec()), sub(b"DATA", vec![0; 24])]);
     let cont_refs = [
         named_refr(CONT_CHEST_RESPAWN, "ChestRespawnRef", CHEST_BASE),
@@ -183,8 +186,15 @@ fn dead(g: &Game, bases: &[u32]) -> Vec<u32> {
     bases.iter().copied().filter(|&b| g.is_dead(reference(b))).collect()
 }
 
+/// `all-cells-reset` is a process-wide toggle; tests of one cell reset hold this lock.
+fn lock_toggle() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn the_respawn_flag_follows_the_base_data_template_flag() {
+    let _lock = lock_toggle();
     let f = fixture();
     let g = game(&f);
     let respawns: Vec<u32> = BASES.iter().copied().filter(|&b| g.respawns(reference(b))).collect();
@@ -193,6 +203,7 @@ fn the_respawn_flag_follows_the_base_data_template_flag() {
 
 #[test]
 fn respawning_actors_come_back_when_their_cell_is_entered_after_three_days() {
+    let _lock = lock_toggle();
     let f = fixture();
     let mut g = game(&f);
     g.new_game();
@@ -237,6 +248,7 @@ fn respawning_actors_come_back_when_their_cell_is_entered_after_three_days() {
 /// no dead actor comes back (respawn.rs, module notes).
 #[test]
 fn reset_interior_resets_at_the_next_load_without_bringing_actors_back() {
+    let _lock = lock_toggle();
     let f = fixture();
     let mut g = game(&f);
     g.new_game();
@@ -267,6 +279,7 @@ fn reset_interior_resets_at_the_next_load_without_bringing_actors_back() {
 /// inside `Game::cell_entered`.
 #[test]
 fn session_zone_overrides_govern_container_and_actor_cell_resets() {
+    let _lock = lock_toggle();
     let f = fixture();
     let mut g = game(&f);
     let q = |g: &mut Game, body: &str| {
@@ -316,11 +329,36 @@ fn session_zone_overrides_govern_container_and_actor_cell_resets() {
     assert_eq!(g.world.item_count(FormId(CHEST_SAFE), FormId(STASH)).unwrap(), 0, "container stash must be cleared on reset");
 }
 
+#[test]
+fn all_cells_reset_resurrects_placed_actors_without_the_respawn_flag() {
+    let _lock = lock_toggle();
+    let f = fixture();
+    let mut g = game(&f);
+    g.new_game();
+    fnv_sim::custom_tweaks::set_all_cells_reset(true);
+
+    g.player_entered(Some(FormId(CELL_A)));
+    assert!(g.kill(reference(LIVING), Some(FormId::PLAYER_REF)));
+    assert!(g.kill(reference(ESSENTIAL_NPC), Some(FormId::PLAYER_REF)));
+    g.player_entered(Some(FormId(CELL_B)));
+    g.world.advance_hours(72.0).unwrap();
+    g.player_entered(Some(FormId(CELL_A)));
+
+    let resets = g.take_cell_resets();
+    assert_eq!(resets.len(), 1);
+    assert_eq!(resets[0].respawned, vec![reference(LIVING)]);
+    assert!(!g.is_dead(reference(LIVING)));
+    assert!(g.is_dead(reference(ESSENTIAL_NPC)), "an essential actor stays dead");
+
+    fnv_sim::custom_tweaks::set_all_cells_reset(false);
+}
+
 /// Session `SetContainerRespawns` overrides must reach `GetContainerRespawns`, timed cell
 /// container resets, `ResetInterior`, and merchant restocking, while ignoring non-containers,
 /// resetting on a fresh-run restore, and surviving a same-run `WorldSession` load (#2272).
 #[test]
 fn set_container_respawns_reaches_cell_reset_reset_interior_and_merchant_restock() {
+    let _lock = lock_toggle();
     let f = fixture();
     let mut g = game(&f);
     let q = |g: &mut Game, body: &str| {

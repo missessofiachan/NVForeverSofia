@@ -29,6 +29,8 @@
 //! - A cell whose encounter zone has "Never Resets" is not reset: no actor comes back and
 //!   no container refills (docs/spec-notes/encounter-zones.md §4).
 //! - A recreated actor's leveled level is fixed again (`crate::zones`).
+//! - With `all-cells-reset`, dead placed actors that do not carry the Respawn flag
+//!   return too, except essential actors and quest objective targets.
 //! - **ResetInterior cell** (Fallout 3's; The Pitt and Fallout 3 call it) marks an
 //!   interior cell expired; it is reset at its next load, whenever the player left it,
 //!   and that reset does not bring dead actors back [documented: GECK wiki ResetInterior,
@@ -64,6 +66,14 @@ impl Game<'_> {
         base_of(self, r)
             .and_then(|b| self.template_source(b, r, |d| d.template_base))
             .is_some_and(|(id, d)| self.acbs_flag(id, d, crate::actor_values::acbs::RESPAWN, |d| d.respawn))
+    }
+
+    /// An essential actor or one a quest objective points at (Benny): `all-cells-reset`
+    /// never brings these back, so quest flow cannot break.
+    fn quest_protected(&self, r: FormId) -> bool {
+        let base = base_of(self, r);
+        crate::functions::actor::essential_flagged(self, r)
+            || self.data.quests.values().flat_map(|q| q.objectives.values()).flat_map(|o| &o.targets).any(|t| t.target.is_some_and(|t| t == r || Some(t) == base))
     }
 
     /// Whether `cell`'s encounter zone currently has "Never Resets", accounting for
@@ -157,7 +167,7 @@ impl Game<'_> {
                 placed.get(r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE"))
                     && self.is_dead(r)
                     && !self.starts_dead(r)
-                    && self.respawns(r)
+                    && (self.respawns(r) || (fnv_sim::custom_tweaks::all_cells_reset() && !self.quest_protected(r)))
             })
             .collect();
         for &r in &dead {
