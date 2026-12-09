@@ -266,6 +266,86 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "respawn-quest-npcs",
+            group: GROUP_WORLD,
+            label: "Respawn quest & named NPCs",
+            note: "On: dead quest, essential, persistent, merchant, and unique named NPCs also come back on cell reset (for fun; may break quests).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::respawn_quest_npcs(),
+            set: |_, on| fnv_sim::custom_tweaks::set_respawn_quest_npcs(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "kill-rival-rep",
+            group: GROUP_WORLD,
+            label: "Kill rivals for reputation",
+            note: "On: killing a faction's member gives fame with the reputations of that faction's enemies (data-driven from FACT relations: New Vegas and TTW).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::kill_rival_rep(),
+            set: |_, on| fnv_sim::custom_tweaks::set_kill_rival_rep(on),
+            slider: None,
+        },
+    );
+
+    const RIVAL_FAME_CHOICES: &[(&str, f32)] = &[
+        ("0.5 (Default)", 0.5),
+        ("1.0", 1.0),
+        ("2.0", 2.0),
+        ("3.0", 3.0),
+        ("5.0", 5.0),
+        ("10.0", 10.0),
+    ];
+    add_choice_list(
+        app,
+        Setting {
+            key: "kill-rival-rep-amount",
+            group: GROUP_WORLD,
+            label: "Rival kill fame amount",
+            note: "Fame gained per rival faction kill when 'Kill rivals for reputation' is on (default 0.5).",
+            switches: "",
+            get: |_| false,
+            set: |_, _| {},
+            slider: None,
+        },
+        ChoiceList {
+            names: |_| RIVAL_FAME_CHOICES.iter().map(|(n, _)| (*n).to_string()).collect(),
+            chosen: |_| {
+                let cur = fnv_sim::custom_tweaks::kill_rival_rep_amount() as f32;
+                RIVAL_FAME_CHOICES
+                    .iter()
+                    .find(|(_, v)| (*v - cur).abs() < 0.01)
+                    .map(|(n, _)| (*n).to_string())
+                    .unwrap_or_else(|| format!("{cur:.1}"))
+            },
+            pick: |_, name| {
+                let val = name.split_whitespace().next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
+                fnv_sim::custom_tweaks::set_kill_rival_rep_amount(val);
+                true
+            },
+            save: |_| {
+                let cur = fnv_sim::custom_tweaks::kill_rival_rep_amount() as f32;
+                RIVAL_FAME_CHOICES
+                    .iter()
+                    .find(|(_, v)| (*v - cur).abs() < 0.01)
+                    .map(|(n, _)| (*n).to_string())
+                    .unwrap_or_else(|| format!("{cur:.1}"))
+            },
+            load: |_, name| {
+                let val = name.split_whitespace().next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.5);
+                fnv_sim::custom_tweaks::set_kill_rival_rep_amount(val);
+                true
+            },
+            ask_keep: false,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "all-loot-respawns",
             group: GROUP_WORLD,
             label: "All world loot respawns",
@@ -2013,6 +2093,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
             switches: "",
             get: |_| fnv_sim::sofia_stealth::stealth_silent_crouch(),
             set: |_, on| fnv_sim::sofia_stealth::set_stealth_silent_crouch(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
+            key: "sofia-stealth-quiet-walk",
+            group: GROUP_WORLD,
+            label: "Quiet walking footsteps",
+            note: "On: walking (instead of running) reduces footstep noise (0.65x sneaking, 0.75x standing).",
+            switches: "",
+            get: |_| fnv_sim::sofia_stealth::stealth_quiet_walk(),
+            set: |_, on| fnv_sim::sofia_stealth::set_stealth_quiet_walk(on),
             slider: None,
         },
     );

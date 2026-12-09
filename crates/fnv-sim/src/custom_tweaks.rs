@@ -170,6 +170,35 @@ pub fn set_all_cells_reset(on: bool) {
     ALL_CELLS_RESET.store(on, Ordering::Relaxed);
 }
 
+static RESPAWN_QUEST_NPCS: AtomicBool = AtomicBool::new(false);
+
+pub fn respawn_quest_npcs() -> bool {
+    RESPAWN_QUEST_NPCS.load(Ordering::Relaxed)
+}
+
+pub fn set_respawn_quest_npcs(on: bool) {
+    RESPAWN_QUEST_NPCS.store(on, Ordering::Relaxed);
+}
+
+static KILL_RIVAL_REP: AtomicBool = AtomicBool::new(false);
+static KILL_RIVAL_REP_AMOUNT: AtomicU32 = AtomicU32::new(0.5f32.to_bits());
+
+pub fn kill_rival_rep() -> bool {
+    KILL_RIVAL_REP.load(Ordering::Relaxed)
+}
+
+pub fn set_kill_rival_rep(on: bool) {
+    KILL_RIVAL_REP.store(on, Ordering::Relaxed);
+}
+
+pub fn kill_rival_rep_amount() -> f64 {
+    f32::from_bits(KILL_RIVAL_REP_AMOUNT.load(Ordering::Relaxed)) as f64
+}
+
+pub fn set_kill_rival_rep_amount(val: f32) {
+    KILL_RIVAL_REP_AMOUNT.store(val.clamp(0.1, 100.0).to_bits(), Ordering::Relaxed);
+}
+
 pub fn all_loot_respawns() -> bool {
     ALL_LOOT_RESPAWNS.load(Ordering::Relaxed)
 }

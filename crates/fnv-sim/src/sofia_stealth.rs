@@ -133,6 +133,15 @@ pub fn set_stealth_silent_crouch(on: bool) {
     STEALTH_SILENT_CROUCH.store(on, Ordering::Relaxed);
 }
 
+static STEALTH_QUIET_WALK: AtomicBool = AtomicBool::new(false);
+
+pub fn stealth_quiet_walk() -> bool {
+    STEALTH_QUIET_WALK.load(Ordering::Relaxed)
+}
+pub fn set_stealth_quiet_walk(on: bool) {
+    STEALTH_QUIET_WALK.store(on, Ordering::Relaxed);
+}
+
 pub fn stealth_smart_search() -> bool {
     STEALTH_SMART_SEARCH.load(Ordering::Relaxed)
 }

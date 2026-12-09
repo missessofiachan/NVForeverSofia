@@ -22,6 +22,8 @@ const GANG: u32 = 0x901;
 const MARKET: u32 = 0x902;
 const REP_TOWN: u32 = 0x920;
 const REP_GANG: u32 = 0x921;
+const REP_LEGION: u32 = 0x922;
+const REP_REPUBLIC: u32 = 0x923;
 const SHOPKEEPER: u32 = 0x830;
 const TOWNSMAN: u32 = 0x831;
 const FIEND: u32 = 0x832;
@@ -172,6 +174,8 @@ fn plugin_bytes() -> Vec<u8> {
     let reputations = [
         record(b"REPU", 0, REP_TOWN, &[sub(b"EDID", z("RepTown")), sub(b"DATA", 20f32.to_le_bytes().to_vec())]),
         record(b"REPU", 0, REP_GANG, &[sub(b"EDID", z("RepGang")), sub(b"DATA", 20f32.to_le_bytes().to_vec())]),
+        record(b"REPU", 0, REP_LEGION, &[sub(b"EDID", z("RepLegion")), sub(b"DATA", 20f32.to_le_bytes().to_vec())]),
+        record(b"REPU", 0, REP_REPUBLIC, &[sub(b"EDID", z("RepRepublic")), sub(b"DATA", 20f32.to_le_bytes().to_vec())]),
     ]
     .concat();
     let wmi1 = |r: u32| sub(b"WMI1", r.to_le_bytes().to_vec());
@@ -182,9 +186,9 @@ fn plugin_bytes() -> Vec<u8> {
         record(b"FACT", 0, GANG, &[sub(b"EDID", z("Gang")), sub(b"DATA", vec![2, 1, 0, 0]), wmi1(REP_GANG)]),
         record(b"FACT", 0, MARKET, &[sub(b"EDID", z("Market")), sub(b"DATA", vec![0, 1, 0, 0]), wmi1(REP_TOWN)]),
         record(b"FACT", 0, PLAYER_FACTION, &[sub(b"EDID", z("PlayerFaction")), sub(b"DATA", vec![1, 0, 0, 0])]),
-        record(b"FACT", 0, LEGION, &[sub(b"EDID", z("Legion")), sub(b"DATA", vec![0, 1, 0, 0])]),
+        record(b"FACT", 0, LEGION, &[sub(b"EDID", z("Legion")), sub(b"DATA", vec![0, 1, 0, 0]), wmi1(REP_LEGION)]),
         // XNAM: faction, modifier, reaction (1 Enemy, 3 Friend).
-        record(b"FACT", 0, REPUBLIC, &[sub(b"EDID", z("Republic")), sub(b"DATA", vec![0, 1, 0, 0]), sub(b"XNAM", [LEGION.to_le_bytes(), 0i32.to_le_bytes(), 1u32.to_le_bytes()].concat())]),
+        record(b"FACT", 0, REPUBLIC, &[sub(b"EDID", z("Republic")), sub(b"DATA", vec![0, 1, 0, 0]), wmi1(REP_REPUBLIC), sub(b"XNAM", [LEGION.to_le_bytes(), 0i32.to_le_bytes(), 1u32.to_le_bytes()].concat())]),
         record(b"FACT", 0, TAG, &[sub(b"EDID", z("LegionTag")), sub(b"DATA", vec![1, 1, 0, 0]), sub(b"XNAM", [TAG.to_le_bytes(), 0i32.to_le_bytes(), 3u32.to_le_bytes()].concat())]),
     ]
     .concat();
@@ -1351,4 +1355,22 @@ fn a_paid_sip_after_the_holds_crime_does_not_count_another() {
     g.world.get(FormId(VALVE_REF)).unwrap().extra.owner = Some(FormId(TOWN));
     assert!(g.player_drinks_owned_water(FormId(VALVE_REF)).is_none());
     assert_eq!(call(&mut g, GET_MINOR_CRIME_COUNT, Some(TOWN), &[]), 1.0);
+}
+
+/// `kill-rival-rep`: killing a Legionary (Legion; the Republic lists the Legion as its
+/// enemy) gives fame with the Republic's reputation only, none with its own, and nothing
+/// when the toggle is off.
+#[test]
+fn killing_a_faction_member_gives_fame_with_its_enemies_reputations() {
+    let f = fixture();
+    let mut g = game(&f);
+    assert!(g.kill(FormId(LEGIONARY_REF), Some(FormId::PLAYER_REF)));
+    assert!(g.player.reputation.get(&FormId(REP_REPUBLIC)).is_none_or(|r| r[1] == 0.0), "toggle off");
+
+    fnv_sim::custom_tweaks::set_kill_rival_rep(true);
+    let mut g = game(&f);
+    assert!(g.kill(FormId(LEGIONARY_REF), Some(FormId::PLAYER_REF)));
+    fnv_sim::custom_tweaks::set_kill_rival_rep(false);
+    assert_eq!(g.player.reputation[&FormId(REP_REPUBLIC)][1], 0.5);
+    assert!(g.player.reputation.get(&FormId(REP_LEGION)).is_none_or(|r| r[1] == 0.0));
 }

@@ -222,8 +222,11 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 | **Max humanoid companions** | `max-humanoid-companions` | `1 (Vanilla)`, `2`, `3`, `4`, `6`, or `Unlimited`. |
 | **Max pet companions** | `max-pet-companions` | `1 (Vanilla)`, `2`, or `Unlimited` non-humanoid companions (ED-E, Rex, etc.). |
 | **Companion revive (Last Stand)** | `sofia-companion-revive` | Instead of dying immediately, a living humanoid companion rushes to revive you via the co-op Downed UI (`E` to take over & revive; Game Over if your companion dies). |
+| **Walk past world borders (no invisible walls)** | `sofia-no-world-borders` | Lets the player walk through invisible world border walls and mountain barriers (NPCs still respect invisible walls). |
 | **Cell respawn hours** | `cell-respawn-hours` | Overrides `iHoursToRespawnCell` (`Default`, `1h`, `2h`, `6h`, `12h`, `24h`, `48h`, `72h`). |
-| **All cells reset** | `all-cells-reset` | Ignores Encounter Zone *Never Resets* flags so every cell resets on your respawn timer. |
+| **All cells reset** | `all-cells-reset` | Ignores Encounter Zone *Never Resets* flags and brings back dead generic actors on cell reset (never quest, essential, persistent, merchant, or unique named NPCs). |
+| **Respawn quest & named NPCs** | `respawn-quest-npcs` | Dead quest, essential, persistent, merchant, and unique named NPCs also come back on cell reset (for fun; may break quests). |
+| **Kill rivals for reputation** | `kill-rival-rep`, `kill-rival-rep-amount` | Killing a faction's member gives configurable fame (`0.5`–`10.0`, default `0.5`) with the reputations of that faction's enemies (supports Fallout: New Vegas and TTW `TTW Reputations.esm` for now; more mod support planned). |
 | **All world loot respawns** | `all-loot-respawns` | Respawns all non-merchant containers and picked-up loose world items on cell reset. |
 | **Shop restock hours** | `shop-restock-hours` | Merchant stock & caps reset interval (`Default` Wed/Sun midnight, or `1h`–`72h`). |
 | **Store caps multiplier** | `shop-caps-mult` | `1x`, `2x`, `3x`, `5x`, `10x` multiplier on merchant caps (`Caps001`) on restock. |
@@ -262,6 +265,7 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 | **Action suspicion multipliers** | `sofia-stealth-actions` | Drawn weapons (`1.75x`), dragging bodies (`2.5x`), and recent shots (`3.0x`) accelerate NPC detection. |
 | **Wall-attenuated hearing** | `sofia-stealth-hearing` | Walls muffle sound (`0.4x`), faint sounds trigger a glance rather than full alert, and distant sounds carry location error. |
 | **Silent crouch footsteps** | `sofia-stealth-silent-crouch` | Crouching silences footsteps; only fast movement or sprinting is audible. |
+| **Quiet walking footsteps** | `sofia-stealth-quiet-walk` | Walking instead of running reduces footstep noise (`0.65x` while sneaking, `0.75x` while standing). |
 | **Smart search & single-responder** | `sofia-stealth-smart-search` | NPCs predict lost-target movement along velocity, search outward in sectors, and send a single guard for low-priority noises. |
 | **Corpse discovery alerts** | `sofia-stealth-body-discovery` | Guards spotting a dead comrade enter heightened search/alert mode. |
 

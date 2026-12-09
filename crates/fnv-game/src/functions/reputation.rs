@@ -327,6 +327,81 @@ pub fn crime_infamy(g: &mut Game, kind: crate::crime::Kind, victim: FormId, seen
     out
 }
 
+/// Fame for killing a faction's enemy (`kill-rival-rep` toggle): every faction the victim
+/// is in has enemies (FACT XNAM combat reaction 1, either direction), and each enemy's
+/// reputation, if it has one and the victim's people do not also count towards it, gains
+/// `kill_rival_rep_amount()` fame (default `1.0`). Data-driven, so any plugin's factions
+/// work [design: owner's request]. Returns each reputation changed with its fame before
+/// and after.
+
+/// Curated victim-faction -> rival-reputation pairs for FNV and TTW Reputations.esm
+/// where vanilla `FACT XNAM` omits lore rivalries (resolved by EDID at runtime so
+/// missing plugins/TTW are skipped harmlessly).
+const RIVAL_REPU_OVERRIDES: &[(&str, &[&str])] = &[
+    // Fallout: New Vegas
+    ("VCaesarsLegionFaction", &["RepNVNCR", "RepNVFollowers", "RepNVFreeside", "RepNVTheStrip", "RepNVBrotherhood", "RepNVNovac"]),
+    ("VCaesarsLegionCCoveFaction", &["RepNVNCR", "RepNVFollowers", "RepNVFreeside", "RepNVTheStrip", "RepNVBrotherhood", "RepNVNovac"]),
+    ("VCaesarsLegionHELIOSFaction", &["RepNVNCR", "RepNVFollowers", "RepNVFreeside", "RepNVTheStrip", "RepNVBrotherhood", "RepNVNovac"]),
+    ("CaesarsLegionNelsonFaction", &["RepNVNCR", "RepNVFollowers", "RepNVFreeside", "RepNVTheStrip", "RepNVBrotherhood", "RepNVNovac"]),
+    ("NCRFactionNV", &["RepNVCaesarsLegion", "RepNVGreatKhans", "RepNVPowderGanger", "RepNVBrotherhood"]),
+    ("BoulderCityNCRFaction", &["RepNVCaesarsLegion", "RepNVGreatKhans", "RepNVPowderGanger", "RepNVBrotherhood"]),
+    ("PowderGangerFactionNV", &["RepNVNCR", "RepNVGoodsprings", "RepNVNovac"]),
+    ("GoodspringsPowderGangFaction", &["RepNVNCR", "RepNVGoodsprings", "RepNVNovac"]),
+    ("NCRCFPowderGangerFaction", &["RepNVNCR", "RepNVGoodsprings", "RepNVNovac"]),
+    ("FiendsFactionNV", &["RepNVNCR", "RepNVFreeside", "RepNVFollowers", "RepNVTheStrip"]),
+    ("FiendFriendFaction", &["RepNVNCR", "RepNVFreeside", "RepNVFollowers", "RepNVTheStrip"]),
+    ("VJackalsGangFaction", &["RepNVNCR", "RepNVGoodsprings", "RepNVNovac", "RepNVFreeside"]),
+    ("VWastelandNVBanditViperFaction", &["RepNVNCR", "RepNVGoodsprings", "RepNVNovac", "RepNVFreeside"]),
+    ("FreesideThugFaction", &["RepNVFreeside", "RepNVFollowers"]),
+    ("GreatKhansFactionNV", &["RepNVNCR", "RepNVTheStrip"]),
+    ("BoulderCityGreatKhanFaction", &["RepNVNCR", "RepNVTheStrip"]),
+    ("BrotherhoodSteelFaction", &["RepNVNCR", "RepNVCaesarsLegion"]),
+    ("VanGraffFaction", &["RepNVBrotherhood", "RepNVFreeside"]),
+    ("OmertaFaction", &["RepNVTheStrip", "RepNVNCR"]),
+    ("OmertaTraitors", &["RepNVTheStrip", "RepNVNCR"]),
+    ("BlackMountainSuperMutantFaction", &["RepNVNovac", "RepNVGoodsprings", "RepNVNCR"]),
+    ("BlackMountainNightkinFaction", &["RepNVNovac", "RepNVGoodsprings", "RepNVNCR"]),
+    // Tale of Two Wastelands (TTW Reputations.esm)
+    ("RaiderFaction", &["RepF3Megaton", "RepF3RivetCity", "RepF3BigTown", "RepF3Arefu", "RepF3CanterburyCommons", "RepF3Regulators"]),
+    ("SuperMutantFaction", &["RepF3BigTown", "RepF3RivetCity", "RepF3Megaton", "RepF3Underworld", "RepF3LittleLamplight", "RepF3Regulators"]),
+    ("EnclaveFaction", &["RepF3RivetCity", "RepF3Megaton", "RepF3Underworld", "RepF3Regulators", "RepNVBrotherhood"]),
+    ("TalonCompany", &["RepF3Regulators", "RepF3RivetCity", "RepF3Megaton", "RepF3CanterburyCommons"]),
+    ("ParadiseFallsSlaverFaction", &["RepF3Regulators", "RepF3BigTown", "RepF3LittleLamplight", "RepF3Megaton", "RepF3Arefu"]),
+    ("ParadiseFallsSlaverHOSTILEFaction", &["RepF3Regulators", "RepF3BigTown", "RepF3LittleLamplight", "RepF3Megaton", "RepF3Arefu"]),
+    ("ParadiseFallsResidentFaction", &["RepF3Regulators", "RepF3BigTown", "RepF3LittleLamplight", "RepF3Megaton", "RepF3Arefu"]),
+    ("PerkLawgiverLocationFaction", &["RepF3ParadiseFalls"]),
+    ("TenpennyTowerAllResidents", &["RepF3Underworld"]),
+    ("UnderworldGhoulFaction", &["RepF3TenpennyTower"]),
+    ("UnderworldResidentFaction", &["RepF3TenpennyTower"]),
+    ("FeralGhoulFaction", &["RepF3TenpennyTower", "RepF3Megaton", "RepF3RivetCity", "RepF3CanterburyCommons"]),
+];
+
+pub fn kill_rival_fame(g: &mut Game, victim: FormId) -> Vec<(FormId, f64, f64)> {
+    if !fnv_sim::custom_tweaks::kill_rival_rep() {
+        return Vec::new();
+    }
+    let own = reputations_of(g, victim);
+    let mut rivals = std::collections::BTreeSet::new();
+    for f in super::factions_of(g, victim) {
+        let direct = g.data.faction_reactions.get(&f).into_iter().flatten().filter(|(_, c)| *c == 1).map(|(o, _)| *o);
+        let reverse = g.data.faction_reactions.iter().filter(|(_, rel)| rel.iter().any(|&(o, c)| o == f && c == 1)).map(|(a, _)| *a);
+        rivals.extend(direct.chain(reverse).filter(|&e| e != f).filter_map(|e| g.data.faction_reputations.get(&e).copied()));
+        for &(fact_edid, rep_edids) in RIVAL_REPU_OVERRIDES {
+            if g.data.by_edid(fact_edid) == Some(f) {
+                rivals.extend(rep_edids.iter().filter_map(|&r| g.data.by_edid(r)));
+            }
+        }
+    }
+    let amount = fnv_sim::custom_tweaks::kill_rival_rep_amount();
+    let mut out = Vec::new();
+    for r in rivals.into_iter().filter(|r| !own.contains(r)) {
+        let before = values(g, r)[1];
+        change(g, r, 1, amount);
+        out.push((r, before, values(g, r)[1]));
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "../w6d8_addreputation_neg_tests.rs"]
 mod w6d8_addreputation_neg_tests;

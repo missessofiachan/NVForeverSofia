@@ -197,7 +197,9 @@ impl Game<'_> {
                 placed.get(r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE"))
                     && self.is_dead(r)
                     && !self.starts_dead(r)
-                    && (self.respawns(r) || (fnv_sim::custom_tweaks::all_cells_reset() && self.generic_for_all_cells_reset(r)))
+                    && (self.respawns(r)
+                        || fnv_sim::custom_tweaks::respawn_quest_npcs()
+                        || (fnv_sim::custom_tweaks::all_cells_reset() && self.generic_for_all_cells_reset(r)))
             })
             .collect();
         for &r in &dead {

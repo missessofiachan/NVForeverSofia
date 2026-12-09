@@ -261,7 +261,11 @@ impl Settings {
         } else {
             moving
         };
-        let noise = self.noise(p, move_audible, s.running, s.action_sound);
+        let mut noise = self.noise(p, move_audible, s.running, s.action_sound);
+        if fnv_sim::sofia_stealth::stealth_quiet_walk() && move_audible && !s.running {
+            // Walking (especially while sneaking) is quieter than running.
+            noise *= if s.sneaking { 0.65 } else { 0.75 };
+        }
         let sound = if masked(noise, s.sound_cover) { 0.0 } else { sound_falloff * noise };
 
         // Visual.

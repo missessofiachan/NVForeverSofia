@@ -927,6 +927,7 @@ impl Game<'_> {
         // Vegas)", killing members openly; only a kill from a hidden state gives none].
         let seen = !self.crime_witnesses().is_empty();
         self.crime_infamy(Kind::Murder, victim, seen);
+        crate::functions::kill_rival_fame(self, victim);
         if !murder {
             return change;
         }

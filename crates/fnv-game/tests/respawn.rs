@@ -360,6 +360,15 @@ fn all_cells_reset_resurrects_placed_actors_without_the_respawn_flag() {
     assert!(g.is_dead(reference(UNIQUE_NPC)), "a unique named NPC stays dead");
     assert!(g.is_dead(FormId(PERSISTENT_REF)), "a persistent quest/named actor stays dead");
 
+    fnv_sim::custom_tweaks::set_respawn_quest_npcs(true);
+    g.player_entered(Some(FormId(CELL_B)));
+    g.world.advance_hours(72.0).unwrap();
+    g.player_entered(Some(FormId(CELL_A)));
+    assert!(!g.is_dead(reference(ESSENTIAL_NPC)), "respawn-quest-npcs brings back essential NPCs");
+    assert!(!g.is_dead(reference(UNIQUE_NPC)), "respawn-quest-npcs brings back unique named NPCs");
+    assert!(!g.is_dead(FormId(PERSISTENT_REF)), "respawn-quest-npcs brings back persistent NPCs");
+
+    fnv_sim::custom_tweaks::set_respawn_quest_npcs(false);
     fnv_sim::custom_tweaks::set_all_cells_reset(false);
 }
 
