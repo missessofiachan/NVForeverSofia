@@ -199,6 +199,35 @@ pub fn set_kill_rival_rep_amount(val: f32) {
     KILL_RIVAL_REP_AMOUNT.store(val.clamp(0.1, 100.0).to_bits(), Ordering::Relaxed);
 }
 
+static TRASH_AUTO_SELL: AtomicBool = AtomicBool::new(false);
+static TRASH_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
+
+pub fn trash_auto_sell() -> bool {
+    TRASH_AUTO_SELL.load(Ordering::Relaxed)
+}
+
+pub fn set_trash_auto_sell(on: bool) {
+    TRASH_AUTO_SELL.store(on, Ordering::Relaxed);
+}
+
+pub fn toggle_trash_item(form_id: u32) -> bool {
+    let mut set = TRASH_ITEMS.get_or_init(|| Mutex::new(std::collections::HashSet::new())).lock().unwrap_or_else(|e| e.into_inner());
+    if set.contains(&form_id) {
+        set.remove(&form_id);
+        false
+    } else {
+        set.insert(form_id);
+        true
+    }
+}
+
+pub fn is_trash_item(form_id: u32) -> bool {
+    TRASH_ITEMS
+        .get()
+        .and_then(|m| m.lock().ok())
+        .is_some_and(|set| set.contains(&form_id))
+}
+
 pub fn all_loot_respawns() -> bool {
     ALL_LOOT_RESPAWNS.load(Ordering::Relaxed)
 }

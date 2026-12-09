@@ -1456,6 +1456,58 @@ impl MenuModel {
         self.refresh(world)
     }
 
+    /// Auto-sell player items marked as trash (`sofia-trash-auto-sell`), stopping whenever
+    /// an item exceeds the vendor's remaining caps so no item is given away for 0 caps.
+    pub fn auto_sell_trash(&mut self, world: &mut World<'_>) -> Result<(u32, u32), SimError> {
+        if !fnv_sim::custom_tweaks::trash_auto_sell() {
+            return Ok((0, 0));
+        }
+        let Some(t) = self.trade.as_ref() else {
+            return Ok((0, 0));
+        };
+        let (stock, caps_id) = (t.stock, t.caps);
+        let mut vendor_caps = t.purse[Side::Container as usize];
+        if vendor_caps <= 0 {
+            return Ok((0, 0));
+        }
+        let mut plan: Vec<(FormId, i32, i32)> = Vec::new();
+        for row in &self.list(Side::Player).rows {
+            if row.folder.is_some() || row.equipped || row.quest || row.count <= 0 {
+                continue;
+            }
+            if !fnv_sim::custom_tweaks::is_trash_item(row.item.0) {
+                continue;
+            }
+            let unit_price = row.price.unwrap_or(0.0).round() as i32;
+            if unit_price <= 0 {
+                continue;
+            }
+            let affordable = (vendor_caps / unit_price).min(row.count);
+            if affordable <= 0 {
+                continue;
+            }
+            let earned = unit_price * affordable;
+            vendor_caps -= earned;
+            plan.push((row.item, affordable, earned));
+            if vendor_caps <= 0 {
+                break;
+            }
+        }
+        if plan.is_empty() {
+            return Ok((0, 0));
+        }
+        let mut total_items = 0u32;
+        let mut total_caps = 0u32;
+        for (item, count, earned) in plan {
+            world.transfer(PLAYER, stock, item, count)?;
+            world.transfer(stock, PLAYER, caps_id, earned)?;
+            total_items += count as u32;
+            total_caps += earned as u32;
+        }
+        self.refresh(world)?;
+        Ok((total_items, total_caps))
+    }
+
     #[cfg(test)]
     pub(crate) fn test_empty(mode: Mode) -> MenuModel {
         Self::empty(mode, String::new())

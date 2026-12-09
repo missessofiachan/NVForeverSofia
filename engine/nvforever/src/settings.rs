@@ -252,6 +252,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "sofia-trash-auto-sell",
+            group: GROUP_WORLD,
+            label: "Mark & auto-sell trash",
+            note: "On: Middle Click or Ctrl+Left Click in the Pip-Boy marks items as [TRASH] and auto-sells them when opening a vendor (only up to the vendor's available caps).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::trash_auto_sell(),
+            set: |_, on| fnv_sim::custom_tweaks::set_trash_auto_sell(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "all-cells-reset",
             group: GROUP_WORLD,
             label: "All cells reset",

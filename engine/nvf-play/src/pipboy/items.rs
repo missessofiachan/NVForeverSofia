@@ -567,7 +567,7 @@ pub(super) fn binding_fixture_row(world: &mut World, index: usize) -> Entity {
 }
 fn on_row_click(
     click: On<PointerClick>,
-    (rows, active): (Query<&RowButton>, Res<ActiveMenu>),
+    (rows, mut active): (Query<&RowButton>, ResMut<ActiveMenu>),
     keys: crate::pad::PageKeys,
     (mut hold, mut hotkeys): (ResMut<HotkeyHold>, ResMut<Hotkeys>),
     mut out: MessageWriter<MenuInput>,
@@ -600,7 +600,24 @@ fn on_row_click(
         }
         Some(_) => {}
         None => {
-            out.write(MenuInput(Command::Select(Side::Player, r.0)));
+            let trash_click = fnv_sim::custom_tweaks::trash_auto_sell()
+                && (click.button == PointerButton::Middle
+                    || (click.button == PointerButton::Primary
+                        && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::AltLeft, KeyCode::AltRight])));
+            if trash_click {
+                if let Some(row) = active.0.as_ref().and_then(|m| m.list(Side::Player).rows.get(r.0)) {
+                    if row.folder.is_none() && !row.quest {
+                        let marked = fnv_sim::custom_tweaks::toggle_trash_item(row.item.0);
+                        info!("pipboy trash: {} {}", row.name, if marked { "marked" } else { "unmarked" });
+                        active.set_changed();
+                        out.write(MenuInput(Command::Hover(Side::Player, r.0)));
+                    }
+                }
+                return;
+            }
+            if click.button == PointerButton::Primary {
+                out.write(MenuInput(Command::Select(Side::Player, r.0)));
+            }
         }
     }
 }

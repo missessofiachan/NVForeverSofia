@@ -200,11 +200,15 @@ fn title_case(t: &str) -> String {
 /// A row's text: the name, and the count when there is more than one [observed].
 /// ySI folders also show the count when they hold just one row [design].
 pub fn row_text(r: &Row) -> String {
-    if r.count > 1 || matches!(r.folder, Some(FolderRow::Open(Folder::Ysi(_)))) {
+    let mut s = if r.count > 1 || matches!(r.folder, Some(FolderRow::Open(Folder::Ysi(_)))) {
         format!("{} ({})", r.name, r.count)
     } else {
         r.name.clone()
+    };
+    if fnv_sim::custom_tweaks::trash_auto_sell() && r.folder.is_none() && fnv_sim::custom_tweaks::is_trash_item(r.item.0) {
+        s.push_str(" [TRASH]");
     }
+    s
 }
 
 /// The caps' word of a half's figure ([`half_figure`]).

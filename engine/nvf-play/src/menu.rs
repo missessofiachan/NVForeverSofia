@@ -244,7 +244,7 @@ impl Plugin for MenuPlugin {
                     sync_refresh_items_list,
                     publish_menu_picks,
                     sync_jip_barter_overrides,
-                    (sync_script_item_filter_steps, quantity_keys, menu_keys, menu_mouse, quantity_mouse, apply_input).chain().run_if(menu_open),
+                    (sync_script_item_filter_steps, pipboy_trash_input, quantity_keys, menu_keys, menu_mouse, quantity_mouse, apply_input).chain().run_if(menu_open),
                     publish_jip_menus,
                     draw,
                 )
@@ -429,7 +429,7 @@ pub(crate) fn open_menus(
     mut fresh: ResMut<FreshMenu>,
     animated: (Option<ResMut<crate::doors::Doors>>, Option<ResMut<crate::container_anim::ContainerOpening>>),
     (after, tweaks, mut corner): CombatGate,
-    mut live: Option<ResMut<LiveMenu>>,
+    (mut live, mut sounds): (Option<ResMut<LiveMenu>>, MessageWriter<crate::ui_sounds::UiSound>),
 ) {
     let mut script = script.map(|s| s.into_inner());
     let steal = steals.read().last().copied();
@@ -511,6 +511,17 @@ pub(crate) fn open_menus(
                 if !loose.is_empty() {
                     let names: Vec<String> = loose.iter().filter_map(|r| sim.world.peek(*r).map(|s| s.base).or_else(|| sim.refs.get(*r).map(|p| p.base))).map(|i| model::display_name(sim.world.forms, i)).collect();
                     info!("barter: {merchant} also offers {} owned loose item(s) lying in its cell: {}", loose.len(), names.join(", "));
+                }
+                let (sold, earned) = m.auto_sell_trash(&mut sim.world)?;
+                if sold > 0 {
+                    info!("barter: auto-sold {sold} trash item(s) to {merchant} for {earned} caps");
+                    sounds.write(crate::ui_sounds::UiSound {
+                        menu: crate::ui_sounds::UiMenu::Barter,
+                        event: crate::ui_sounds::UiEvent::Traded { caps: earned as i64 },
+                    });
+                    if let Some(c) = corner.as_deref_mut() {
+                        c.push(format!("Auto-sold {sold} trash item(s) for {earned} caps").into());
+                    }
                 }
                 Ok(m)
             })
@@ -661,6 +672,32 @@ fn close_menu(
     }
     for e in &roots {
         commands.entity(e).despawn();
+    }
+}
+
+/// Toggle `[TRASH]` on the selected Pip-Boy inventory row on Middle Click or `J`
+/// when `sofia-trash-auto-sell` is enabled.
+fn pipboy_trash_input(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut active: ResMut<ActiveMenu>,
+) {
+    if !fnv_sim::custom_tweaks::trash_auto_sell() {
+        return;
+    }
+    if !mouse.just_pressed(MouseButton::Middle) && !keys.just_pressed(KeyCode::KeyJ) {
+        return;
+    }
+    let Some(m) = active.0.as_ref().filter(|m| m.mode == Mode::Inventory && m.quantity.is_none()) else {
+        return;
+    };
+    let idx = m.selected[Side::Player as usize];
+    if let Some(row) = m.list(Side::Player).rows.get(idx) {
+        if row.folder.is_none() && !row.quest {
+            let marked = fnv_sim::custom_tweaks::toggle_trash_item(row.item.0);
+            info!("pipboy trash: {} {}", row.name, if marked { "marked" } else { "unmarked" });
+            active.set_changed();
+        }
     }
 }
 
