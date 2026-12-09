@@ -320,6 +320,7 @@ Live-toggleable binaural headphone spatialization under **Pause Menu → Setting
 - **Binaural cues:** Zero-allocation audio-thread `HrtfStage` with Woodworth ITD fractional-sample delay, far-ear head-shadow low-pass filtering (ILD), rear pinna high-frequency shading for front/back separation, and subtle elevation tilt.
 - **Compatibility:** Chains cleanly after upstream NVForever's built-in wall-occlusion muffle (`pan.muffle()`), and is bit-identical to standard stereo panning when `Off`.
 - **Code references:** [HRTF toggle atomic](crates/fnv-sim/src/custom_tweaks.rs), [Audio › Sofia Sound layout](crates/nvf-settings-layout/src/lib.rs), [settings registration](engine/nvforever/src/settings.rs), [binaural DSP & unit test](engine/nvf-play/src/sfx.rs).
+The spatial cues use a lightweight analytic model, not a measured HRIR dataset.
 
 ### Discord Rich Presence
 
@@ -335,7 +336,7 @@ Worldspace expansions that extend the Pip-Boy World Map (such as *Nova Arizona* 
 - `world_map` falls back through earlier `WRLD` overrides in load order if a patch omits `ICON` or `MNAM`.
 - Runtime `SetWorldspaceMapBounds` calls (e.g., from `NVSE/Plugins/Scripts/ln_*.txt`) apply directly to the Pip-Boy World Map.
 - **Note:** Disable standalone world-map texture replacers so the expansion's `wasteland_nv_2048_no_map.dds` wins in the VFS.
-- **Code references:** [world map](engine/nvf-play/src/pipboy/world_map.rs).
+- **Code references:** [world-map loading and fallback](engine/nvf-play/src/pipboy/data/read.rs), [runtime map bounds](engine/nvf-play/src/pipboy/data.rs).
 
 ### Native Linux Build & Install
 

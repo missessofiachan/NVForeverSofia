@@ -61,7 +61,22 @@ mod desktop {
     fn ipc_worker(rx: mpsc::Receiver<(String, String)>, started_at: i64) {
         let mut client: Option<DiscordIpcClient> = None;
         let mut last_attempt = Instant::now() - RETRY_INTERVAL;
-        while let Ok((details, state)) = rx.recv() {
+        let mut desired = None;
+        let mut published = None;
+        loop {
+            let incoming = if client.is_none() && desired.is_some() {
+                rx.recv_timeout(RETRY_INTERVAL.saturating_sub(last_attempt.elapsed()))
+            } else {
+                rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+            };
+            match incoming {
+                Ok(activity) => desired = Some(activity),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            let Some((details, state)) = desired.as_ref() else {
+                continue;
+            };
             if client.is_none() {
                 if last_attempt.elapsed() < RETRY_INTERVAL {
                     continue;
@@ -75,11 +90,17 @@ mod desktop {
             }
             if let Some(c) = client.as_mut() {
                 let act = activity::Activity::new()
-                    .details(&details)
-                    .state(&state)
+                    .details(details)
+                    .state(state)
                     .timestamps(activity::Timestamps::new().start(started_at));
-                if c.set_activity(act).is_err() {
-                    client = None;
+                if published.as_ref() != desired.as_ref() {
+                    if c.set_activity(act).is_ok() {
+                        published = desired.clone();
+                    } else {
+                        client = None;
+                        last_attempt = Instant::now();
+                        published = None;
+                    }
                 }
             }
         }

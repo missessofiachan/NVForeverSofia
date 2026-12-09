@@ -2525,6 +2525,7 @@ fn tick_sofia_stealth_lures(
                 || !g.present(r)
                 || g.is_dead(r)
                 || g.extra.get(&r).is_some_and(|e| e.teammate)
+                || g.awareness.state(r) != fnv_game::awareness::State::Normal
                 || g.in_combat_with(fnv_sim::FormId::PLAYER_REF, r)
             {
                 continue;

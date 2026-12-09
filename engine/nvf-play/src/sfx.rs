@@ -695,7 +695,14 @@ impl PanEase {
 /// One frame of `channels` samples mixed to one and placed by `pan`, at the gains `ease`
 /// has reached: the left sample and the right one; `None` when the input has ended (the
 /// gains not moved for it).
-fn pan_frame(frame: impl Iterator<Item = Sample>, channels: usize, pan: &Pan, ease: &mut PanEase, filter: Option<&mut VoiceFilter>) -> Option<(Sample, Sample)> {
+fn pan_frame(
+    frame: impl Iterator<Item = Sample>,
+    channels: usize,
+    pan: &Pan,
+    ease: &mut PanEase,
+    filter: Option<&mut VoiceFilter>,
+    hrtf: bool,
+) -> Option<(Sample, Sample)> {
     let mut sum = 0.0;
     let mut n = 0;
     for s in frame.take(channels.max(1)) {
@@ -711,7 +718,7 @@ fn pan_frame(frame: impl Iterator<Item = Sample>, channels: usize, pan: &Pan, ea
     }
     let m = ease.muffled(m, pan.muffle());
     let gains = ease.next(pan.get());
-    if fnv_sim::custom_tweaks::sofia_hrtf() {
+    if hrtf {
         let gain = gains.into_iter().reduce(f32::max).unwrap_or(0.0);
         return Some(ease.hrtf.process(m * gain, pan.dir(), ease.step));
     }
@@ -758,7 +765,15 @@ impl<S: Source> Iterator for PanDecoder<S> {
             return Some(r);
         }
         let c = self.input.channels().get() as usize;
-        let (l, r) = with_reverb(pan_frame(&mut self.input, c, &self.pan, &mut self.ease, self.filter.as_mut()), &mut self.reverb)?;
+        let frame = pan_frame(
+            &mut self.input,
+            c,
+            &self.pan,
+            &mut self.ease,
+            self.filter.as_mut(),
+            fnv_sim::custom_tweaks::sofia_hrtf(),
+        );
+        let (l, r) = with_reverb(frame, &mut self.reverb)?;
         self.right = Some(r);
         Some(l)
     }
@@ -863,7 +878,14 @@ impl PcmDecoder {
         let frame = self.sound.samples.get(self.at..self.at + c)?;
         self.at += c;
         match &self.sound.pan {
-            Some(pan) => pan_frame(frame.iter().copied(), c, pan, &mut self.ease, None),
+            Some(pan) => pan_frame(
+                frame.iter().copied(),
+                c,
+                pan,
+                &mut self.ease,
+                None,
+                fnv_sim::custom_tweaks::sofia_hrtf(),
+            ),
             None if c == 1 => Some((frame[0], frame[0])),
             None => Some((frame[0], frame[1])),
         }
@@ -4284,12 +4306,10 @@ mod tests {
 
     #[test]
     fn hrtf_respects_zero_distance_gain() {
-        fnv_sim::custom_tweaks::set_sofia_hrtf(true);
         let pan = Pan::new([0.0, 0.0]);
         pan.set_dir([1.0, 0.0, 0.0]);
         let mut ease = PanEase::new(48_000);
-        let frame = pan_frame([1.0].into_iter(), 1, &pan, &mut ease, None).unwrap();
-        fnv_sim::custom_tweaks::set_sofia_hrtf(false);
+        let frame = pan_frame([1.0].into_iter(), 1, &pan, &mut ease, None, true).unwrap();
         assert_eq!(frame, (0.0, 0.0));
     }
 }

@@ -1120,7 +1120,7 @@ fn measure(
     let flying: Vec<_> = std::mem::take(&mut state.flying).into_values().collect();
     let mut raised = [0usize; 3];
     let hits = std::mem::take(&mut state.hits);
-    let shot_levels = state.shot_levels.clone();
+    let shot_levels = &state.shot_levels;
     let (mut events, mut hurt) = (0, 0);
     let mut heard: Vec<(String, DetectionEvent, f64, f32)> = Vec::new();
     let player_shot = shots.get(&FormId::PLAYER_REF.0).copied().unwrap_or(0.0);
@@ -1137,7 +1137,8 @@ fn measure(
         player_cover = cover.as_deref_mut().map_or(0.0, |c| f64::from(c.cover(std::time::Instant::now(), player_noise)));
         // What the scripts read of movement, sneaking and swimming (IsMoving, IsRunning,
         // IsSneaking, IsSwimming): the people measured now; the others are forgotten.
-        g.senses.motion.retain(|k, _| people.iter().any(|p| p.id == k.0));
+        let measured: HashSet<u32> = people.iter().map(|p| p.id).collect();
+        g.senses.motion.retain(|k, _| measured.contains(&k.0));
         for p in &people {
             // The player's speed mode is the Walk toggle, moving or not (IsRunning).
             let run_mode = if p.id == FormId::PLAYER_REF.0 { player_run_mode } else { p.running };

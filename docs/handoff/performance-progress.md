@@ -271,6 +271,38 @@ measured FPS result. [observed: implementation and current validation]
   `distrobox enter fedora -- cargo +nightly test --manifest-path engine/Cargo.toml --release --locked -p nvforever --lib detection::tests::parallel_sight_batch_matches_serial_answers_in_input_order`.
   Record its result before marking this phase done. [observed: command started]
 
+## Sofia fork audit follow-up (2026-12-09)
+
+A targeted audit of the README's `Sofia Fork Changes` implementation paths made these
+fixes:
+
+- `engine/nvforever/src/cpu_placement.rs` now treats Windows `EfficiencyClass` as an
+  ordered, discrete tier instead of passing it through Linux's relative-score threshold.
+- `engine/nvforever/src/detection.rs` avoids cloning the shot-level map and replaces
+  motion-state pruning's repeated actor scan with set membership.
+- `crates/fnv-phys/src/sim_lod.rs` reuses the island traversal for candidate grouping and
+  iterates the tracked sleeper set instead of scanning every body.
+- `engine/nvforever/src/discord_rpc.rs` retains and retries the latest desired activity
+  after a transient IPC failure; `engine/nvforever/src/settings.rs` prevents stealth lures
+  from redirecting actors outside the normal awareness state.
+- `engine/nvf-play/src/sfx.rs` passes the HRTF choice into the frame mixer so its unit test
+  does not toggle a process-wide atomic and interfere with other parallel audio tests.
+- Corrected the README's world-map source link and clarified that its headphone cues use an
+  analytic model rather than a measured HRIR dataset; the older HRTF status note here is
+  updated accordingly.
+
+The focused Windows-classification and HRTF unit tests each passed (1/1). `fnv-phys` tests
+(83 passed, 1 ignored) and strict clippy passed, as did
+`cargo check --workspace --all-targets --release --locked`; all local file links in the
+README section resolve. The final `./build-and-install.sh -q --no-install` built both
+release-quick engine binaries in 1 minute 9 seconds and printed its success banner; the
+wrapper still exited with status 1 afterward. No in-game behavior or frame-time benchmark
+was run, so these changes have code-level validation only. Strict engine Clippy did not
+pass: `nvf-play` has existing diagnostics including the `save.rs` recursion-depth overflow
+and unnecessary-lazy-evaluation warnings in Pip-Boy code; `nvforever` also has existing
+type-overflow and lint errors in other code, including unchanged lines of `discord_rpc.rs`.
+No diagnostic referenced lines changed in this audit.
+
 ## Phase checklist and todos
 
 These checkboxes mirror the session todo list below. Update both after each major change;
@@ -372,12 +404,11 @@ keep the dependency order and never mark work done before its checks pass.
   ESM FormID/EditorID, BSA archive tables, physics handle maps, and `residents`/`detection`
   (3 scans each on small collections) are already indexed; no speculative indexing added.
   Session todo: `phase13-indexing-audit` (done).
-- [x] **HRTF/headphone audio investigation** — `engine/nvf-play` uses `rodio 0.22` over
-  `cpal` (matching Bevy's audio dependency) with stereo panning/attenuation only; no
-  binaural HRTF convolution backend is present. Adding true HRTF requires a dedicated
-  binaural DSP crate (e.g., `hrtf` or OpenAL Soft) or OS spatial audio passthrough. When
-  implemented, place the toggle in a new **Sofia Sound** settings section/menu. Session
-  todo: `hrtf-audio-investigation` (done).
+- [x] **HRTF/headphone audio** — `engine/nvf-play/src/sfx.rs` now includes a custom,
+  allocation-free `HrtfStage` using analytic ITD, interaural level differences, and
+  directional filtering; the `sofia-hrtf` toggle is in **Sofia Sound**. This is not a
+  measured HRIR dataset or convolution backend, and its audible quality and CPU cost still
+  need in-game evaluation. Session todo: `hrtf-audio-investigation` (done).
 - [ ] **Profile and benchmark the finished work** — run reproducible CPU/GPU/I/O/memory
   measurements, worker-count and batch-size comparisons, and only test AVX2 where profiling
   finds a suitable hotspot. Session todo: `performance-profiling-evaluation`.

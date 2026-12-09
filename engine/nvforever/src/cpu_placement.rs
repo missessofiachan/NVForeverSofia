@@ -98,8 +98,21 @@ impl HybridTopology {
         self.perf_lps > 0 && self.eff_lps > 0
     }
 
-    /// Classify a list of per-CPU relative scores (Linux `cpu_capacity` / max freq, or
-    /// Windows `EfficiencyClass`): scores within 90% of the maximum count as P-core LPs.
+    /// Classify Windows' ordered `EfficiencyClass` values: the highest class is faster.
+    pub fn from_classes(classes: &[u8]) -> Option<Self> {
+        let top = classes.iter().copied().max()?;
+        let (perf_lps, eff_lps) = classes.iter().fold((0, 0), |(perf, eff), &class| {
+            if class == top {
+                (perf + 1, eff)
+            } else {
+                (perf, eff + 1)
+            }
+        });
+        Some(Self { perf_lps, eff_lps })
+    }
+
+    /// Classify Linux per-CPU relative scores (`cpu_capacity` / max frequency): scores
+    /// within 90% of the maximum count as P-core LPs.
     pub fn from_scores(scores: &[u64]) -> Option<Self> {
         let top = scores.iter().copied().filter(|&v| v > 0).max()?;
         let threshold = top.saturating_mul(90) / 100;
@@ -573,10 +586,10 @@ mod os {
             }
             // SAFETY: CpuSet is the union's only member.
             let c = unsafe { e.Anonymous.CpuSet };
-            classes.push(u64::from(c.EfficiencyClass) + 1);
+            classes.push(c.EfficiencyClass);
             off += e.Size as usize;
         }
-        super::HybridTopology::from_scores(&classes)
+        super::HybridTopology::from_classes(&classes)
     }
 
     pub fn place() -> (String, Option<usize>) {
@@ -755,6 +768,25 @@ mod tests {
     use super::*;
 
     const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn windows_efficiency_classes_keep_discrete_core_tiers_distinct() {
+        let topology = HybridTopology::from_classes(&[0, 0, 1, 1]).unwrap();
+        assert_eq!(
+            topology,
+            HybridTopology {
+                perf_lps: 2,
+                eff_lps: 2,
+            }
+        );
+        assert!(topology.is_hybrid());
+        assert!(
+            !HybridTopology::from_classes(&[1, 1, 1])
+                .unwrap()
+                .is_hybrid()
+        );
+        assert!(HybridTopology::from_classes(&[]).is_none());
+    }
 
     fn dom(mib: u64, first: u32, count: u32) -> Domain {
         let mask = if count >= 64 { u64::MAX } else { ((1u64 << count) - 1) << first };

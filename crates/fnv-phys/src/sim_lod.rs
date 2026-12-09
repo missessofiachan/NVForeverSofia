@@ -81,15 +81,13 @@ impl PhysWorld {
         }
 
         let mut members = BTreeMap::<u32, Vec<RigidBodyHandle>>::new();
+        let mut candidate_islands = BTreeMap::<u32, Vec<RigidBodyHandle>>::new();
         for h in handles {
             if let Some(island) = self.w.islands.persistent_island_of(&self.w.bodies, h) {
                 members.entry(island).or_default().push(h);
-            }
-        }
-        let mut candidate_islands = BTreeMap::<u32, Vec<RigidBodyHandle>>::new();
-        for &h in &candidates {
-            if let Some(island) = self.w.islands.persistent_island_of(&self.w.bodies, h) {
-                candidate_islands.entry(island).or_default().push(h);
+                if candidates.contains(&h) {
+                    candidate_islands.entry(island).or_default().push(h);
+                }
             }
         }
 
@@ -100,12 +98,10 @@ impl PhysWorld {
             };
             if all.len() == group.len()
                 && all.iter().all(|h| {
-                    candidates.contains(h)
-                        && self
-                            .w
-                            .bodies
-                            .get(*h)
-                            .is_some_and(|b| b.is_dynamic() && !b.is_sleeping())
+                    self.w
+                        .bodies
+                        .get(*h)
+                        .is_some_and(|b| b.is_dynamic() && !b.is_sleeping())
                 })
             {
                 to_sleep.extend(all.iter().copied());
@@ -254,12 +250,7 @@ impl PhysWorld {
     fn wake_lod_sleeping(&mut self, near: Option<([f32; 3], f32)>) {
         let mut islands = BTreeSet::new();
         let mut loose = Vec::new();
-        let marked: Vec<_> = self
-            .w
-            .bodies
-            .iter()
-            .filter_map(|(h, _)| self.sim_lod_sleeping.contains(&h).then_some(h))
-            .collect();
+        let marked: Vec<_> = self.sim_lod_sleeping.iter().copied().collect();
         for handle in marked {
             let Some(body) = self.w.bodies.get(handle) else {
                 self.sim_lod_sleeping.remove(&handle);
