@@ -1078,12 +1078,14 @@ pub fn drive(
     mut transforms: Query<&mut Transform>,
     mut cost: ResMut<ActorAnimCost>,
     mut lod: Local<crate::sim_lod::ActorLodClock>,
+    kill_cam: Option<Res<nvf_play::kill_cam::KillCam>>,
 ) {
     let t0 = std::time::Instant::now();
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     let mode = fnv_sim::custom_tweaks::sofia_sim_lod();
     lod.begin_frame(mode);
     let camera = camera.iter().next().map(GlobalTransform::translation);
+    let target_scale = kill_cam.as_deref().and_then(nvf_play::kill_cam::KillCam::target_scale).map(|(id, s)| (id.0, s));
     let mut items: Vec<_> = actors.iter_mut().collect();
     let mut updates = Vec::with_capacity(items.len());
     for item in &mut items {
@@ -1117,7 +1119,7 @@ pub fn drive(
         let (mut scratch, mut out) = (Vec::new(), Vec::new());
         for (item, written, dt) in chunk.iter_mut() {
             if let Some(dt) = *dt {
-                drive_one(item, *written, dt, now, &mut scratch, &mut out, &mut c);
+                drive_one(item, *written, dt, now, target_scale, &mut scratch, &mut out, &mut c);
             }
         }
         (c, out)
@@ -1144,9 +1146,14 @@ type ActorAnimItem<'w, 's> = bevy::ecs::query::QueryItem<'w, 's, ActorAnimParts>
 /// One actor of [`drive`]: its clips chosen and blended and its bones sampled into
 /// `out` (written by the caller); `written` is [`BlendPlayer::written_since`] for a dead
 /// one. Only the actor's own components are touched.
-fn drive_one(item: &mut ActorAnimItem<'_, '_>, written: bool, dt: f32, now: f32, scratch: &mut Vec<(usize, Transform)>, out: &mut Vec<(Entity, Transform)>, cost: &mut ActorAnimCost) {
-    let (lo, player, weapon, dying, flinch, seated, idle, pose, creature, name, talk, ..) = item;
-    let (flinch, seated, idle, name, talk) = (*flinch, *seated, *idle, *name, *talk);
+#[allow(clippy::too_many_arguments)]
+fn drive_one(item: &mut ActorAnimItem<'_, '_>, written: bool, dt: f32, now: f32, target_scale: Option<(u32, f32)>, scratch: &mut Vec<(usize, Transform)>, out: &mut Vec<(Entity, Transform)>, cost: &mut ActorAnimCost) {
+    let (lo, player, weapon, dying, flinch, seated, idle, pose, creature, name, talk, rig, ..) = item;
+    let (flinch, seated, idle, name, talk, rig) = (*flinch, *seated, *idle, *name, *talk, *rig);
+    let dt = match (target_scale, rig) {
+        (Some((target, scale)), Some(rig)) if rig.reference == target => dt * scale,
+        _ => dt,
+    };
     // Set below for a standing actor's idle only.
     player.over_movement = 0;
     player.pose_only = None;
