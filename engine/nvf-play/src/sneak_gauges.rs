@@ -71,11 +71,11 @@ impl NoiseKind {
     }
 }
 /// The piece: width, a bar's height, the row's height; its top, under the sneak word.
-const WIDTH: f32 = 220.0;
+const WIDTH: f32 = 260.0;
 const BAR: f32 = 10.0;
 const ROW: f32 = 22.0;
 const TOP: f32 = 64.0;
-const LABEL: f32 = 60.0;
+const LABEL: f32 = 100.0;
 
 /// What the gauges show, written by the detection pass.
 #[derive(Resource, Debug, Default, Clone)]
@@ -203,7 +203,7 @@ fn spawn(mut commands: Commands, root: Query<Entity, With<GaugeRoot>>, mut rebui
         for (bar, name) in ["LIGHT", "NOISE"].into_iter().enumerate() {
             p.spawn(Node { height: u(ROW), align_items: AlignItems::Center, ..default() }).with_children(|row| {
                 if bar == 1 {
-                    row.spawn((NoiseLabel, Node { width: u(LABEL), ..default() }, Text::new(name), TextFont { font_size: crate::interface::font_units(13.0), ..default() }, TextColor(amber(255.0))));
+                    row.spawn((NoiseLabel, Node { width: u(LABEL), ..default() }, Text::new(name), TextFont { font_size: crate::interface::font_units(11.0), ..default() }, TextColor(amber(255.0))));
                 } else {
                     row.spawn((Node { width: u(LABEL), ..default() }, Text::new(name), TextFont { font_size: crate::interface::font_units(13.0), ..default() }, TextColor(amber(255.0))));
                 }

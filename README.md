@@ -267,6 +267,7 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 | **Wall-attenuated hearing** | `sofia-stealth-hearing` | Walls muffle sound (`0.4x`), faint sounds trigger a glance rather than full alert, and distant sounds carry location error. |
 | **Silent crouch footsteps** | `sofia-stealth-silent-crouch` | Crouching silences footsteps; only fast movement or sprinting is audible. |
 | **Quiet walking footsteps** | `sofia-stealth-quiet-walk` | Walking instead of running reduces footstep noise (`0.65x` while sneaking, `0.75x` while standing). |
+| **Enhanced noise feedback** | `sneak-gauges` | The existing LIGHT/NOISE HUD identifies `Silent`, `Footsteps`, `Gunshot`, and `Impact`. Segments are subdued while ambient sound cover masks the noise; values refresh on the detection pass rather than every frame. |
 | **Smart search & single-responder** | `sofia-stealth-smart-search` | Lost searches expand outward by sector, and low-priority noises send only the nearest eligible guard. |
 | **Corpse discovery alerts** | `sofia-stealth-body-discovery` | A guard spotting a corpse raises a search alarm at the body, then remembers that discovery for 60 seconds. |
 
