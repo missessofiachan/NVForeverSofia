@@ -223,7 +223,7 @@ pub enum Control {
 /// until the player binds it under Controls, Actions (the pause menu's Photo Mode entry
 /// opens it meanwhile) [design, #3634: the maintainer's decision]; Vanity Camera on Z, Grab's
 /// key, with no controller button (module notes) [design, #6536: the owner's choice of key].
-pub const GAME_CONTROLS: [(Control, &str, u32); 72] = [
+pub const GAME_CONTROLS: [(Control, &str, u32); 73] = [
 
     (Control::Forward, "Forward", 0x0011FF13),
     (Control::Back, "Back", 0x001FFF14),

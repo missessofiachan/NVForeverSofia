@@ -1208,7 +1208,7 @@ impl PhysState {
             return;
         };
         let start = Instant::now();
-        let work = cells::wanted((cx, cy)).into_iter().map(|(x, y)| self.work(ctx, PhysCell::Exterior(x, y))).collect();
+        let work = cells::wanted((cx, cy)).into_iter().map(|(x, y)| self.work(ctx, PhysCell::Exterior(x, y), true)).collect();
         let ready = prepare::arrival(work);
         for cell in ready {
             self.insert(ctx, cell);
