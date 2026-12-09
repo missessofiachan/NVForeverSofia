@@ -285,7 +285,8 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 | **Think budget / frame** | `sofia-ai-budget` | `Unlimited`, `8`, `16`, `32` — caps expensive navmesh/raycast tactical searches per frame for smooth frame times in large battles. |
 | **Sight ray budget** | `sofia-sight-budget` | `256`, `512`, `1024` — line-of-sight physics raycast budget per detection round. |
 | **Tactical cover reload** | `sofia-cover-reload` | NPCs reload early (`< 35%` mag) while behind cover or out of sight instead of peeking empty. |
-| **Bullet suppression & pinning** | `sofia-suppression` | Incoming fire, hits, and near-miss cover impacts build a decaying `0`–`100` suppression meter that forces enemies into cover, pins them longer, and widens aim spread. |
+| **Bullet suppression & pinning** | `sofia-suppression` | Incoming fire, hits, and near-miss cover impacts build a decaying `0`–`100` suppression meter that forces enemies into cover, pins them longer, and widens aim spread. It now decays for every NPC each combat frame, even when the NPC is not evaluating cover. |
+| **Cover search backoff** | existing tactical AI settings | Failed cover searches use exponential backoff and bounded, deduplicated rejected-cover memory, avoiding repeated expensive nav/physics searches at the same locations. |
 | **Unseen-sniper scatter** | `sofia-sniper-scatter` | Sneak/distant kills alert nearby comrades to avoid the killzone and scramble to cover facing the estimated shot lane (`±20°` uncertainty). |
 | **Sight-occluded flanking** | `sofia-occluded-flank` | Flankers evaluate candidate angles and prefer positions hidden from the player's line of sight. |
 | **Adapt to player playstyle** | `sofia-playstyle-adapt` | Rolling dossier (`sniper`, `stealth`, `rusher`, `explosive`) — enemies spread wider vs. snipers/explosives and kite further back vs. melee/shotgun rushers. |

@@ -243,6 +243,8 @@ pub struct Tactic {
     pub last_post: Option<PostKind>,
     pub no_post: Option<(fnv_game::combat_group::PostKind, f32)>,
     pub bad_cover: Vec<[f32; 3]>,
+    /// Consecutive expensive cover searches that found no usable point.
+    pub cover_search_failures: u8,
     /// A shift sideways it is on its way to (docs/design/combat-ai.md §14.2).
     pub shift: Option<[f32; 3]>,
     /// A clear line of fire to this target until then (clock), and the point it is clear
@@ -252,6 +254,19 @@ pub struct Tactic {
 }
 
 impl Tactic {
+    pub fn remember_bad_cover(&mut self, at: [f32; 3]) {
+        if self.bad_cover.iter().any(|p| {
+            (p[0] - at[0]).hypot(p[1] - at[1]) < 32.0
+                && (p[2] - at[2]).abs() < 64.0
+        }) {
+            return;
+        }
+        if self.bad_cover.len() >= 16 {
+            self.bad_cover.remove(0);
+        }
+        self.bad_cover.push(at);
+    }
+
     /// The post it was given last frame is gone: the AI dropped it (no way there, or its
     /// walk there ended away from it, docs/design/combat-ai.md §12.1). Not that kind again
     /// for a while; cover it could not reach is not looked at again.
@@ -260,9 +275,10 @@ impl Tactic {
         self.no_post = Some((kind, clock + NO_POST_SECONDS));
         if matches!(kind, PostKind::Cover | PostKind::Duck | PostKind::Peek) {
             if let Some(cv) = self.cover.take() {
-                self.bad_cover.push(cv.behind);
+                self.remember_bad_cover(cv.behind);
             }
             self.cover_search_in = COVER_RETRY;
+            self.cover_search_failures = 0;
         }
     }
 }
@@ -833,7 +849,20 @@ mod tests {
             assert_eq!(t.cover, None);
             assert_eq!(t.bad_cover, vec![[1.0, 2.0, 3.0]]);
             assert_eq!(t.cover_search_in, COVER_RETRY);
+            assert_eq!(t.cover_search_failures, 0);
         }
+    }
+
+    #[test]
+    fn rejected_cover_memory_is_bounded_and_deduplicated() {
+        let mut tactic = Tactic::default();
+        tactic.remember_bad_cover([0.0, 0.0, 0.0]);
+        tactic.remember_bad_cover([1.0, 1.0, 1.0]);
+        assert_eq!(tactic.bad_cover.len(), 1);
+        for i in 1..=20 {
+            tactic.remember_bad_cover([i as f32 * 100.0, 0.0, 0.0]);
+        }
+        assert_eq!(tactic.bad_cover.len(), 16);
     }
 
     #[test]

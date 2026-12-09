@@ -1694,6 +1694,7 @@ pub(crate) fn fight(
     let sofia_player_vel = player_feet.map_or([0.0, 0.0], |pf| fnv_sim::custom_tweaks::sofia_update_player_motion(pf, clock));
     let sofia_camp_secs = player_feet.map_or(0.0, |pf| fnv_sim::custom_tweaks::sofia_update_camp_watch(pf, clock));
     fnv_sim::custom_tweaks::sofia_tick_sniper_alerts(dt);
+    fnv_sim::custom_tweaks::sofia_decay_suppression(dt);
     fnv_sim::custom_tweaks::sofia_prune_stale(clock);
     let sofia_playstyle = fnv_sim::custom_tweaks::sofia_playstyle_scores();
     let sofia_reviving_id = fnv_sim::custom_tweaks::sofia_reviving_companion();
@@ -2328,7 +2329,7 @@ pub(crate) fn fight(
                     } else if range_hold == Some(RangeHold::Far) && !matches!(cv.phase, Phase::Going) {
                         // Out of reach from its cover: it leaves it to close in (§16).
                         t.cover = None;
-                        t.bad_cover.push(cv.behind);
+                        t.remember_bad_cover(cv.behind);
                         f.stats.left_cover_for_reach += 1;
                         info!("npc combat: {name} leaves its cover to close in on {target_name}: beyond its weapon's reach ({shot_distance:.0} units)");
                     }
@@ -2348,12 +2349,7 @@ pub(crate) fn fight(
                         };
                         if let Some(alert) = sniper_alert {
                             t.use_cover = true;
-                            if !t.bad_cover.iter().any(|p| (p[0] - alert.corpse[0]).hypot(p[1] - alert.corpse[1]) < 96.0) {
-                                if t.bad_cover.len() >= 16 {
-                                    t.bad_cover.remove(0);
-                                }
-                                t.bad_cover.push(alert.corpse);
-                            }
+                            t.remember_bad_cover(alert.corpse);
                         }
                         let dist_to_player = player_feet.map_or(0.0, |pf| (feet[0] - pf[0]).hypot(feet[1] - pf[1]));
                         if !fnv_sim::custom_tweaks::sofia_allow_heavy_tactic(id, clock, dist_to_player, &mut sofia_heavy_used) {
@@ -2372,6 +2368,7 @@ pub(crate) fn fight(
                                 .into_iter()
                                 .find_map(|from| tactics::find_cover(nav, phys.as_deref_mut(), space, feet, from, tchest, eye, radius, farthest, &taken, person));
                             if let Some(cv) = found {
+                                t.cover_search_failures = 0;
                                 battle.cover_taken += 1;
                                 if cv.from != target.0 {
                                     battle.cover_from_shooter += 1;
@@ -2387,6 +2384,10 @@ pub(crate) fn fight(
                                     cv.room[1]
                                 );
                                 t.cover = Some(cv);
+                            } else {
+                                t.cover_search_failures = t.cover_search_failures.saturating_add(1);
+                                let backoff = 1u16 << t.cover_search_failures.min(3);
+                                t.cover_search_in = tactics::COVER_RETRY * f32::from(backoff);
                             }
                         }
                     }
@@ -2395,7 +2396,7 @@ pub(crate) fn fight(
                 if let Some(cv) = t.cover.as_mut() {
                     let near = |p: [f32; 3]| (p[0] - feet[0]).hypot(p[1] - feet[1]) < tactics::AT_POST;
                     let (wait, wait_fire, fire_t) = style.map_or(((2.0, 4.0), (1.0, 2.0), (2.0, 4.0)), |s| (s.wait_timer, s.wait_to_fire_timer, s.fire_timer));
-                    let supp = fnv_sim::custom_tweaks::sofia_tick_suppression(id, dt);
+                    let supp = fnv_sim::custom_tweaks::sofia_suppression_of(id);
                     let flanked_close = sees_now && (tfeet[0] - feet[0]).hypot(tfeet[1] - feet[1]) < 160.0;
                     match cv.phase {
                         Phase::Going => {
@@ -2497,7 +2498,7 @@ pub(crate) fn fight(
                 if let Some(mut w) = t.wall {
                     if let Some(cv) = t.cover.filter(|cv| matches!(cv.phase, Phase::WaitToFire { .. } | Phase::Firing { .. })) {
                         t.cover = None;
-                        t.bad_cover.push(cv.behind);
+                        t.remember_bad_cover(cv.behind);
                         if want_post.is_some_and(|p| p.kind == PostKind::Peek) {
                             want_post = None;
                         }

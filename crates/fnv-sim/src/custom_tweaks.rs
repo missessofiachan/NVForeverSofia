@@ -430,6 +430,24 @@ pub fn sofia_tick_suppression(actor_id: u32, dt: f32) -> f32 {
     0.0
 }
 
+/// Decay every suppression entry once for the frame, including actors not currently
+/// evaluating a cover tactic.
+pub fn sofia_decay_suppression(dt: f32) {
+    if !sofia_suppression() || !SOFIA_HAS_SUPPRESSION.load(Ordering::Relaxed) || dt <= 0.0 {
+        return;
+    }
+    let Some(map) = SOFIA_SUPPRESSION_MAP.get() else {
+        return;
+    };
+    if let Ok(mut guard) = map.lock() {
+        guard.retain(|_, value| {
+            *value = (*value - 15.0 * dt).max(0.0);
+            *value > 0.0
+        });
+        SOFIA_HAS_SUPPRESSION.store(!guard.is_empty(), Ordering::Relaxed);
+    }
+}
+
 /// Read `actor_id`'s current suppression level (0..=100).
 pub fn sofia_suppression_of(actor_id: u32) -> f32 {
     if !sofia_suppression() || !SOFIA_HAS_SUPPRESSION.load(Ordering::Relaxed) {
@@ -1163,5 +1181,15 @@ mod sofia_tweak_tests {
         assert_eq!(sofia_suppression_of(0x1234), 0.0);
         set_sofia_suppression(true);
         assert_eq!(sofia_suppression_of(0x1234), 0.0);
+    }
+
+    #[test]
+    fn suppression_decays_without_entering_the_cover_branch() {
+        set_sofia_suppression(true);
+        sofia_add_suppression(0x5678, 30.0);
+        sofia_decay_suppression(1.0);
+        assert_eq!(sofia_suppression_of(0x5678), 15.0);
+        sofia_decay_suppression(2.0);
+        assert_eq!(sofia_suppression_of(0x5678), 0.0);
     }
 }
