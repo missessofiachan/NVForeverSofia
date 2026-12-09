@@ -225,6 +225,11 @@ pub fn pbb_overrides() -> &'static PbbOverrides {
     PBB_CACHE.get_or_init(|| PbbOverrides::load_dir(Path::new("Config/PBB")))
 }
 
+pub fn initialize_pbb_overrides(dir: &Path) {
+    let overrides = PbbOverrides::load_dir(dir);
+    let _ = PBB_CACHE.set(overrides);
+}
+
 /// Built-in caliber/weapon-type ballistic defaults when no PBB INI override exists.
 pub fn default_ballistic_profile(class: WeaponClass) -> BallisticProfile {
     match class {
@@ -583,6 +588,23 @@ mod tests {
         );
         assert_eq!(o.speed.get("10mmprojectile"), Some(&1.5));
         assert_eq!(o.gravity.get("10mmprojectile"), Some(&0.8));
+    }
+
+    #[test]
+    fn pbb_dir_initialization_loads_data_folder_files() {
+        let dir = std::env::temp_dir().join(format!("fnv-pbb-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("ballistics.ini"),
+            "[Speed]\n10mmProjectile = 1.5\n[Gravity]\n10mmProjectile = 0.8\n",
+        )
+        .unwrap();
+        initialize_pbb_overrides(&dir);
+        let overrides = pbb_overrides();
+        assert_eq!(overrides.speed.get("10mmprojectile"), Some(&1.5));
+        assert_eq!(overrides.gravity.get("10mmprojectile"), Some(&0.8));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

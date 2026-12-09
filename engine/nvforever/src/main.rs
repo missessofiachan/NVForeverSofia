@@ -1618,6 +1618,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         }
     };
     args.data = Some(install.data.clone());
+    fnv_sim::realistic_gunplay::initialize_pbb_overrides(&install.data.join("Config/PBB"));
     setup::install_fonts(&install, cjk_font_path);
     // Every `fnv_install::guard_write` from here on refuses writes into this install,
     // also where the writer has none at hand (saves, test aids; #994).

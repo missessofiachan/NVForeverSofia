@@ -383,6 +383,14 @@ pub fn sofia_suppression() -> bool {
 
 pub fn set_sofia_suppression(on: bool) {
     SOFIA_SUPPRESSION.store(on, Ordering::Relaxed);
+    if !on {
+        if let Some(map) = SOFIA_SUPPRESSION_MAP.get() {
+            if let Ok(mut suppression) = map.lock() {
+                suppression.clear();
+            }
+        }
+        SOFIA_HAS_SUPPRESSION.store(false, Ordering::Relaxed);
+    }
 }
 
 /// Add suppression (0..=100) to `actor_id` from hits or incoming fire.
@@ -1140,4 +1148,20 @@ pub fn sofia_hrtf() -> bool {
 
 pub fn set_sofia_hrtf(on: bool) {
     SOFIA_HRTF.store(on, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod sofia_tweak_tests {
+    use super::*;
+
+    #[test]
+    fn disabling_suppression_clears_existing_levels() {
+        set_sofia_suppression(true);
+        sofia_add_suppression(0x1234, 75.0);
+        assert_eq!(sofia_suppression_of(0x1234), 75.0);
+        set_sofia_suppression(false);
+        assert_eq!(sofia_suppression_of(0x1234), 0.0);
+        set_sofia_suppression(true);
+        assert_eq!(sofia_suppression_of(0x1234), 0.0);
+    }
 }

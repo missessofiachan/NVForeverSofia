@@ -183,12 +183,11 @@ static HAS_BUSHES: AtomicBool = AtomicBool::new(false);
 pub fn register_bush_volume(pos: [f32; 3], radius: f32, cell: u64) {
     let list = BUSH_VOLUMES.get_or_init(|| Mutex::new(Vec::new()));
     if let Ok(mut guard) = list.lock() {
-        if guard.iter().any(|v| v.cell == cell && (v.pos[0] - pos[0]).abs() < 4.0 && (v.pos[1] - pos[1]).abs() < 4.0) {
-            return;
-        }
-        if guard.len() >= 4096 {
-            // Do not evict bushes from currently loaded cells. The cap is only a
-            // safety bound; exact cell retirement removes stale entries.
+        if guard.iter().any(|v| v.cell == cell
+            && (v.pos[0] - pos[0]).abs() < 4.0
+            && (v.pos[1] - pos[1]).abs() < 4.0
+            && (v.pos[2] - pos[2]).abs() < 4.0)
+        {
             return;
         }
         guard.push(BushVolume { pos, radius, cell });
@@ -239,6 +238,14 @@ pub fn stealth_lures() -> bool {
 }
 pub fn set_stealth_lures(on: bool) {
     STEALTH_LURES.store(on, Ordering::Relaxed);
+    if !on {
+        if let Some(lock) = LURE_QUEUE.get() {
+            if let Ok(mut queue) = lock.lock() {
+                queue.clear();
+            }
+        }
+        HAS_ACTIVE_LURES.store(false, Ordering::Relaxed);
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -461,12 +468,30 @@ mod tests {
         }
         register_bush_volume([500_000.0, 500_000.0, 1.0], 75.0, 902);
         let guard = list.lock().unwrap();
-        assert_eq!(guard.len(), 4096);
+        assert_eq!(guard.len(), 4097);
         assert!(guard.iter().any(|v| v.cell == 901 && v.pos[0] == 0.0));
         drop(guard);
         clear_bush_volumes(901);
         clear_bush_volumes(902);
         clear_bush_volumes(900);
+    }
+
+    #[test]
+    fn bushes_on_the_same_xy_at_different_height_are_kept_and_lure_toggle_clears() {
+        clear_bush_volumes(903);
+        register_bush_volume([20.0, 30.0, 10.0], 75.0, 903);
+        register_bush_volume([20.0, 30.0, 110.0], 75.0, 903);
+        let guard = BUSH_VOLUMES.get().unwrap().lock().unwrap();
+        assert_eq!(guard.iter().filter(|v| v.cell == 903).count(), 2);
+        drop(guard);
+        clear_bush_volumes(903);
+
+        set_stealth_lures(true);
+        record_impact_lure([1.0, 2.0, 3.0], 500.0);
+        assert!(has_active_lures());
+        set_stealth_lures(false);
+        assert!(!has_active_lures());
+        assert!(nearest_impact_lure([1.0, 2.0, 3.0]).is_none());
     }
 
     #[test]

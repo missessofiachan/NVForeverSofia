@@ -23,6 +23,7 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 static CACHE_SIZE_ESTIMATE: AtomicU64 = AtomicU64::new(0);
+static CACHE_STORE_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// VFS source metadata identifying the exact NIF bytes without hashing the file contents.
 #[derive(Debug, Clone, Copy)]
@@ -111,7 +112,8 @@ pub fn store(dir: &Path, key: &SourceKey<'_>, raw_len: u64, file: &NifFile, deco
     }
     let previous = CACHE_SIZE_ESTIMATE.fetch_add(total_len, Ordering::Relaxed);
     let estimate = previous.saturating_add(total_len);
-    if previous == 0 || estimate >= MAX_TOTAL_BYTES {
+    let reconciliation_due = CACHE_STORE_COUNT.fetch_add(1, Ordering::Relaxed) % 64 == 63;
+    if previous == 0 || estimate >= MAX_TOTAL_BYTES || reconciliation_due {
         let total = enforce_budget(dir);
         CACHE_SIZE_ESTIMATE.store(total, Ordering::Relaxed);
     }
