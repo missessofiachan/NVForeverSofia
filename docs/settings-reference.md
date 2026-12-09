@@ -694,7 +694,12 @@ Gameplay, Progression and Social tabs (the pause menu's Lobby entry, between Co-
 ### `sneak-gauges`: Light and noise gauges while sneaking
 
 - On the page: On: two bars under the sneak word show how lit you are and how much noise you
-  make, as detection counts them. Not in the original.
+  make, as detection counts them. The noise label identifies `Silent`, `Footsteps`,
+  `Gunshot`, or `Impact`; segments are subdued while ambient sound cover masks the noise.
+  Not in the original.
+- In full: Values are refreshed by the detection pass rather than every frame. The existing
+  LIGHT and NOISE bars retain their cover marker; only the noise label and color state are
+  updated for the latest category.
 - Registered in `engine/nvf-play/src/sneak_gauges.rs`
 
 ### `caravan-tips`: Caravan tips

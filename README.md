@@ -246,7 +246,7 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 | Setting | INI Key(s) | Options & Behavior |
 | :--- | :--- | :--- |
 | **Sub-tick mouse aim** | `sofia-subtick-aim` | Compensates for half-frame mouse flick quantization when firing so fast flick shots land where you clicked instead of overshooting. |
-| **Realistic ballistics** | `sofia-realistic-ballistics`, `ballistics-gravity-mult`, `ballistics-drag` | Replaces hitscan rounds with physical projectiles featuring caliber muzzle velocities, gravity drop (`0.5x`–`2.0x`), sight zeroing, quadratic aerodynamic drag, and optional `Config/PBB/*.ini` overrides. |
+| **Realistic ballistics** | `sofia-realistic-ballistics`, `ballistics-gravity-mult`, `ballistics-drag` | Replaces hitscan rounds with physical projectiles featuring caliber muzzle velocities, gravity drop (`0.5x`–`2.0x`), sight zeroing, quadratic aerodynamic drag, and optional layered `Config/PBB/*.ini` overrides from Data and enabled mods. |
 | **Realistic spread & recoil bloom** | `sofia-realistic-spread`, `spread-bloom-cap`, `spread-settle-time` | Tight ADS first-shot precision with sustained-fire bloom plus movement, crouch, Strength requirement, crippled arm, and weapon condition modifiers. |
 | **Armor & body over-penetration** | `sofia-overpenetration`, `overpen-max-targets` | Kinetic/DT/body-resistance pass-through with damage & velocity decay, exit deflection, Hollow Point non-penetration, and double-hit prevention. |
 
