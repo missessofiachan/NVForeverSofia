@@ -29,8 +29,9 @@
 //! - A cell whose encounter zone has "Never Resets" is not reset: no actor comes back and
 //!   no container refills (docs/spec-notes/encounter-zones.md §4).
 //! - A recreated actor's leveled level is fixed again (`crate::zones`).
-//! - With `all-cells-reset`, dead placed actors that do not carry the Respawn flag
-//!   return too, except essential actors and quest objective targets.
+//! - With `all-cells-reset`, dead generic placed actors (creatures, leveled actors, or
+//!   multi-instance NPCs) that do not carry the Respawn flag return too, while essential,
+//!   quest, persistent, merchant, and unique named NPCs stay dead.
 //! - **ResetInterior cell** (Fallout 3's; The Pitt and Fallout 3 call it) marks an
 //!   interior cell expired; it is reset at its next load, whenever the player left it,
 //!   and that reset does not bring dead actors back [documented: GECK wiki ResetInterior,
@@ -68,12 +69,41 @@ impl Game<'_> {
             .is_some_and(|(id, d)| self.acbs_flag(id, d, crate::actor_values::acbs::RESPAWN, |d| d.respawn))
     }
 
-    /// An essential actor or one a quest objective points at (Benny): `all-cells-reset`
-    /// never brings these back, so quest flow cannot break.
-    fn quest_protected(&self, r: FormId) -> bool {
+    /// Whether a dead placed actor without the Respawn flag is a generic actor that
+    /// `all-cells-reset` may bring back (excluding essential, quest, persistent, named,
+    /// merchant, and single-instance unique NPCs).
+    fn generic_for_all_cells_reset(&self, r: FormId) -> bool {
+        let Some(p) = self.world.placed.get(r) else {
+            return false;
+        };
+        if p.flags & fnv_sim::refs::FLAG_PERSISTENT != 0
+            || p.in_persistent_group
+            || p.edid.is_some()
+            || p.merchant_container.is_some()
+            || crate::functions::actor::essential_flagged(self, r)
+        {
+            return false;
+        }
         let base = base_of(self, r);
-        crate::functions::actor::essential_flagged(self, r)
-            || self.data.quests.values().flat_map(|q| q.objectives.values()).flat_map(|o| &o.targets).any(|t| t.target.is_some_and(|t| t == r || Some(t) == base))
+        // Bit 0x400 on NPC_/CREA is the Quest Item flag ("dead body isn't removed on reset").
+        if base.is_some_and(|b| self.data.form_flags.get(&b).is_some_and(|f| f & fnv_sim::refs::FLAG_PERSISTENT != 0)) {
+            return false;
+        }
+        if self
+            .data
+            .quests
+            .values()
+            .flat_map(|q| q.objectives.values())
+            .flat_map(|o| &o.targets)
+            .any(|t| t.target.is_some_and(|t| t == r || Some(t) == base))
+        {
+            return false;
+        }
+        // Creatures and leveled-list spawns are generic; concrete NPCs must be placed more
+        // than once so unique named NPCs stay dead.
+        &p.sig == b"ACRE"
+            || matches!(self.data.sig(p.base).as_ref(), Some(b"LVLN" | b"LVLC"))
+            || self.world.placed.refs.values().any(|q| q.id != r && q.base == p.base)
     }
 
     /// Whether `cell`'s encounter zone currently has "Never Resets", accounting for
@@ -167,7 +197,7 @@ impl Game<'_> {
                 placed.get(r).is_some_and(|p| matches!(&p.sig, b"ACHR" | b"ACRE"))
                     && self.is_dead(r)
                     && !self.starts_dead(r)
-                    && (self.respawns(r) || (fnv_sim::custom_tweaks::all_cells_reset() && !self.quest_protected(r)))
+                    && (self.respawns(r) || (fnv_sim::custom_tweaks::all_cells_reset() && self.generic_for_all_cells_reset(r)))
             })
             .collect();
         for &r in &dead {

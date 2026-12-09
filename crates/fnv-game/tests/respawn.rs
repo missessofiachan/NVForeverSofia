@@ -26,6 +26,10 @@ const FROM_TEMPLATE: u32 = 0x834;
 const OWN_FLAG_IGNORED: u32 = 0x835;
 /// Alive, Essential, no Respawn: `all-cells-reset` must leave it dead.
 const ESSENTIAL_NPC: u32 = 0x836;
+/// Alive, non-Essential, no Respawn, placed only once (unique named NPC): stays dead.
+const UNIQUE_NPC: u32 = 0x837;
+/// Placed reference with Persistent flag (`0x400`) using a generic base: stays dead.
+const PERSISTENT_REF: u32 = 0x880;
 const CELL_A: u32 = 0x200;
 const CELL_B: u32 = 0x201;
 const CELL_RESPAWN: u32 = 0x202;
@@ -117,6 +121,7 @@ fn plugin_bytes() -> Vec<u8> {
         npc(FROM_TEMPLATE, "TestFiendCopy", 30, 0, Some(RESPAWN_LIVING)),
         npc(OWN_FLAG_IGNORED, "TestSettlerCopy", 30, RESPAWN, Some(LIVING)),
         npc(ESSENTIAL_NPC, "TestBenny", 30, 0x2, None),
+        npc(UNIQUE_NPC, "TestEasyPete", 30, 0, None),
     ]
     .concat();
     let globs = [
@@ -127,7 +132,8 @@ fn plugin_bytes() -> Vec<u8> {
         glob(0x904, "GameDaysPassed", 1.0),
     ]
     .concat();
-    let refs: Vec<u8> = BASES.iter().chain(&[ESSENTIAL_NPC]).enumerate().flat_map(|(i, &b)| placed(b, 100.0 * i as f32)).collect();
+    let mut refs: Vec<u8> = BASES.iter().chain(&[ESSENTIAL_NPC, UNIQUE_NPC]).enumerate().flat_map(|(i, &b)| placed(b, 100.0 * i as f32)).collect();
+    refs.extend(record(b"ACHR", fnv_sim::refs::FLAG_PERSISTENT, PERSISTENT_REF, &[sub(b"NAME", LIVING.to_le_bytes().to_vec()), sub(b"DATA", vec![0; 24])]));
     let safe_actor = record(b"ACHR", 0, ACTOR_SAFE, &[sub(b"NAME", RESPAWN_LIVING.to_le_bytes().to_vec()), sub(b"DATA", vec![0; 24])]);
     let cont_refs = [
         named_refr(CONT_CHEST_RESPAWN, "ChestRespawnRef", CHEST_BASE),
@@ -340,6 +346,8 @@ fn all_cells_reset_resurrects_placed_actors_without_the_respawn_flag() {
     g.player_entered(Some(FormId(CELL_A)));
     assert!(g.kill(reference(LIVING), Some(FormId::PLAYER_REF)));
     assert!(g.kill(reference(ESSENTIAL_NPC), Some(FormId::PLAYER_REF)));
+    assert!(g.kill(reference(UNIQUE_NPC), Some(FormId::PLAYER_REF)));
+    assert!(g.kill(FormId(PERSISTENT_REF), Some(FormId::PLAYER_REF)));
     g.player_entered(Some(FormId(CELL_B)));
     g.world.advance_hours(72.0).unwrap();
     g.player_entered(Some(FormId(CELL_A)));
@@ -349,6 +357,8 @@ fn all_cells_reset_resurrects_placed_actors_without_the_respawn_flag() {
     assert_eq!(resets[0].respawned, vec![reference(LIVING)]);
     assert!(!g.is_dead(reference(LIVING)));
     assert!(g.is_dead(reference(ESSENTIAL_NPC)), "an essential actor stays dead");
+    assert!(g.is_dead(reference(UNIQUE_NPC)), "a unique named NPC stays dead");
+    assert!(g.is_dead(FormId(PERSISTENT_REF)), "a persistent quest/named actor stays dead");
 
     fnv_sim::custom_tweaks::set_all_cells_reset(false);
 }
