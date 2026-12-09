@@ -8915,7 +8915,7 @@ impl App {
 
     fn nav_cache_page(&mut self, ui: &mut egui::Ui) {
         ui.add_space(12.0);
-        ui.label(RichText::new("CACHE").small().strong().color(theme::GOLD_TEXT));
+        ui.label(RichText::new("CACHE").small().strong().color(theme::p().gold_text));
         card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label("Disk caches stored by NVForever. Prebuilding the navmesh cache can shorten navmesh startup; other caches are populated automatically during play.");
@@ -8943,7 +8943,7 @@ impl App {
                     }
                 }
                 None => {
-                    ui.label(RichText::new("Cache folder unavailable.").color(BAD));
+                    ui.label(RichText::new("Cache folder unavailable.").color(theme::p().bad));
                 }
             }
             if let Some(kind) = clear_other {
@@ -8955,7 +8955,7 @@ impl App {
                 }
             }
             if self.page_unsaved() {
-                ui.label(RichText::new("Save or apply load-order changes before building.").small().color(WEAK));
+                ui.label(RichText::new("Save or apply load-order changes before building.").small().color(theme::p().weak));
             }
             let can_build = !busy && !self.page_unsaved() && self.game().is_some();
             let can_clear = !busy && nav_size > 0;
@@ -8981,7 +8981,7 @@ impl App {
                     ui.label(format!("{} ({elapsed:.0}s)", self.nav_cache_message.as_ref().map_or("Working…", |(m, _)| m)));
                 });
             } else if let Some((message, failed)) = &self.nav_cache_message {
-                ui.label(RichText::new(message).color(if *failed { BAD } else { GOOD }));
+                ui.label(RichText::new(message).color(if *failed { theme::p().bad } else { theme::p().good }));
             }
             if build {
                 self.start_nav_cache_build(ui.ctx());
