@@ -37,7 +37,7 @@ The best code is the code never written. Solve the whole problem with the smalle
 - **Error handling:** Prefer `Result` and `?` over `.unwrap()` or `.expect()` outside of tests.
 - **`unsafe`:** Avoid unless required; every `unsafe` block must have a `// SAFETY:` comment explaining the invariant.
 - **Tests:** Non-trivial new logic (branches, loops, parsers, state machines) must include one focused unit test. Trivial changes need none.
-- **Do not touch:** Never manually edit `Cargo.lock` or inspect/modify `target/`.
+- **Do not touch:** Never manually edit `Cargo.lock` (committing Cargo-generated `Cargo.lock` updates is fine) or inspect/modify `target/`.
 
 ---
 
