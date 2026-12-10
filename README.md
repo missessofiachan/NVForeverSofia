@@ -149,6 +149,10 @@ Release builds use thin LTO and one codegen unit for cross-crate optimization wh
 retaining debug information for backtraces. `release-quick` keeps incremental builds,
 disables LTO, and uses 16 codegen units for faster iteration. [documented: [Cargo.toml](Cargo.toml), [engine/Cargo.toml](engine/Cargo.toml)]
 
+Desktop `nvforever` builds enable the `mimalloc` global allocator by default (with purge
+delay `0`) to reduce multi-threaded heap contention in heavy scenes, at the cost of
+~1 GB more committed memory. [documented: [nvforever Cargo.toml](engine/nvforever/Cargo.toml), [allocator setup](engine/nvforever/src/main.rs)]
+
 Physics uses Rapier's `parallel` feature together with `enhanced-determinism`; it uses
 Rayon's shared worker pool unless a dedicated pool is configured. Rapier's worker-count
 test verifies identical simulation results with 1, 2, and 8 workers, and `fnv-phys`
