@@ -188,7 +188,7 @@ required-features = ["dialogue-model-capture"]
 
 [features]
 dialogue-model-capture = ["nvf-play/test-fixtures"]
-default = ["intro-video"]
+default = ["intro-video", "mimalloc"]
 # The intro film before a new game (nvf-play's `intro-video`: a GPL-3.0-or-later decoder,
 # as NVForever is).
 intro-video = ["nvf-play/intro-video"]
