@@ -326,8 +326,14 @@ pub fn show_map(g: &mut Game, _ctx: &Ctx, a: &Args) -> Result<Value, String> {
 /// with its "Show All" Hidden flag. Markers the player found, or authored Visible, are
 /// the engine's to add.
 impl Game<'_> {
+    pub fn has_explorer_perk(&self) -> bool {
+        self.data.by_edid("Explorer").is_some_and(|p| self.player.perks.get(&p).is_some_and(|&r| r > 0))
+    }
+
     pub fn map_marker_shown(&self, marker: FormId, hidden: bool) -> bool {
-        self.player.map_markers.contains(&marker) || self.player.all_markers.is_some_and(|a| a.shown && !(a.skip_hidden && hidden))
+        self.player.map_markers.contains(&marker)
+            || self.player.all_markers.is_some_and(|a| a.shown && !(a.skip_hidden && hidden))
+            || (fnv_sim::custom_tweaks::retroactive_explorer() && self.has_explorer_perk())
     }
 
     /// The map markers the player has found (the engine's discovery, kept in its save

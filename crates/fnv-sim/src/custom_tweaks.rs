@@ -387,6 +387,16 @@ pub fn is_auto_repair_item(form_id: u32) -> bool {
         .is_some_and(|set| set.contains(&form_id))
 }
 
+static RETROACTIVE_EXPLORER: AtomicBool = AtomicBool::new(false);
+
+pub fn retroactive_explorer() -> bool {
+    RETROACTIVE_EXPLORER.load(Ordering::Relaxed)
+}
+
+pub fn set_retroactive_explorer(on: bool) {
+    RETROACTIVE_EXPLORER.store(on, Ordering::Relaxed);
+}
+
 pub fn all_loot_respawns() -> bool {
     ALL_LOOT_RESPAWNS.load(Ordering::Relaxed)
 }

@@ -309,6 +309,20 @@ fn register_custom_gameplay_tweaks(app: &mut App) {
     add_setting(
         app,
         Setting {
+            key: "sofia-retroactive-explorer",
+            group: GROUP_WORLD,
+            label: "Retroactive Explorer perk",
+            note: "On: Having the Explorer perk dynamically reveals all map markers (including new landmarks added by mods after picking the perk, without granting free fast travel).",
+            switches: "",
+            get: |_| fnv_sim::custom_tweaks::retroactive_explorer(),
+            set: |_, on| fnv_sim::custom_tweaks::set_retroactive_explorer(on),
+            slider: None,
+        },
+    );
+
+    add_setting(
+        app,
+        Setting {
             key: "all-cells-reset",
             group: GROUP_WORLD,
             label: "All cells reset",
