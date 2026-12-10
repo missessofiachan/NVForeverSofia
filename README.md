@@ -139,7 +139,7 @@ Custom Linux mod-manager integration, world/combat/gunplay/stealth overhauls, pe
 Inspect and manage NVForever's persistent disk caches (all stored under NVForever's own cache folder, never in `Data`):
 - **Launcher:** `Game folder → CACHE` — shows total and per-cache sizes for **Navmesh**, **Physics**, **ESM Index**, **Prepared NIFs**, **Shaders & Pipelines**, and **World LOD**, with per-cache **Clear** buttons plus **Build Navmesh Cache** / **Cancel**.
 - **In-Game:** `Pause Menu → Settings → Cache` — displays the on-disk size breakdown for all caches alongside Navmesh cache build/clear/cancel controls.
-- **Code references:** [navmesh cache](crates/fnv-nav/src/cache.rs), [cooked physics cache](crates/fnv-phys/src/cache.rs), [ESM index cache](crates/fnv-esm/src/cache.rs), [prepared-NIF cache](crates/fnv-nif/src/cache.rs), [cache layout](crates/fnv-install/src/lib.rs), [launcher cache UI](crates/nvf-launcher/src/app.rs).
+- **Code references:** [navmesh cache](crates/fnv-nav/src/cache.rs), [cooked physics cache](crates/fnv-phys/src/cache.rs), [ESM index cache](crates/fnv-esm/src/cache.rs), [prepared-NIF cache](crates/fnv-nif/src/cache.rs), [cache layout](crates/fnv-install/src/lib.rs), [launcher cache UI](crates/nvf-launcher/src/app/sofia_cache.rs), [in-game cache UI](engine/nvf-play/src/sofia_cache_ui.rs).
 
 > **Note:** Reusing disk caches can shorten startup, streaming, or navigation-graph builds, but they are **not** a general steady-state FPS guarantee. *(See [docs/design/navmesh.md](docs/design/navmesh.md) §1.)*
 
@@ -329,14 +329,14 @@ Additional staged performance controls (unbenchmarked in-game until a before/aft
 
 </details>
 
-**Code references:** [tweak atomics & AI state](crates/fnv-sim/src/custom_tweaks.rs), [stealth system](crates/fnv-sim/src/sofia_stealth.rs), [tactical AI](crates/fnv-ai/src/alert.rs), [detection & LOS](engine/nvforever/src/detection.rs), [settings layout](crates/nvf-settings-layout/src/lib.rs), [settings registration](engine/nvforever/src/settings.rs).
+**Code references:** [tweak atomics & AI state](crates/fnv-sim/src/custom_tweaks.rs), [stealth system](crates/fnv-sim/src/sofia_stealth.rs), [ballistics helpers](engine/nvf-play/src/sofia_combat.rs), [item marks & auto-actions](engine/nvf-play/src/sofia_marks.rs), [tactical AI](crates/fnv-ai/src/alert.rs), [detection & LOS](engine/nvforever/src/detection.rs), [settings layout](crates/nvf-settings-layout/src/lib.rs), [Sofia settings registration](engine/nvforever/src/sofia_settings.rs).
 
 ### Sofia Sound (Headphone HRTF)
 
 Live-toggleable binaural headphone spatialization under **Pause Menu → Settings → Audio → Sofia Sound → Sofia: Headphone HRTF** (`sofia-hrtf`, default `Off`):
 - **Binaural cues:** Zero-allocation audio-thread `HrtfStage` with Woodworth ITD fractional-sample delay, far-ear head-shadow low-pass filtering (ILD), rear pinna high-frequency shading for front/back separation, and subtle elevation tilt.
 - **Compatibility:** Chains cleanly after upstream NVForever's built-in wall-occlusion muffle (`pan.muffle()`), and is bit-identical to standard stereo panning when `Off`.
-- **Code references:** [HRTF toggle atomic](crates/fnv-sim/src/custom_tweaks.rs), [Audio › Sofia Sound layout](crates/nvf-settings-layout/src/lib.rs), [settings registration](engine/nvforever/src/settings.rs), [binaural DSP & unit test](engine/nvf-play/src/sfx.rs).
+- **Code references:** [HRTF toggle atomic](crates/fnv-sim/src/custom_tweaks.rs), [Audio › Sofia Sound layout](crates/nvf-settings-layout/src/lib.rs), [Sofia settings registration](engine/nvforever/src/sofia_settings.rs), [binaural HRTF DSP](engine/nvf-play/src/sofia_hrtf.rs), [audio integration & unit test](engine/nvf-play/src/sfx.rs).
 The spatial cues use a lightweight analytic model, not a measured HRIR dataset.
 
 ### Discord Rich Presence

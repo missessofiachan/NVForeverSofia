@@ -110,6 +110,9 @@
 //!   unless [`HitMarks`] says so: a cross at each impact and a line from the muzzle
 //!   along each hitscan shot.
 
+#[path = "sofia_combat.rs"]
+mod sofia_combat;
+
 use fnv_util::words::tr;
 use bevy::prelude::*;
 use fnv_combat::attack::{ClipTiming, Cycle, Event, Input, Phase, Timing};
@@ -4872,22 +4875,7 @@ pub(crate) fn fire(
                 let suppress_tracer = kill_cam.as_deref().is_some_and(crate::kill_cam::KillCam::no_tracer) && c.tracer_hold.is_none();
                 let mut vats_spawned_id = None;
                 for mut p in shots {
-                    let mut drag = 0.0;
-                    if let Some(prof) = ballistic {
-                        drag = prof.drag;
-                        p.hitscan = false;
-                        p.speed = prof.muzzle_speed;
-                        p.gravity = fnv_sim::realistic_gunplay::GRAVITY_UNITS_PER_SEC2 * prof.gravity_scale;
-                        let pitch = fnv_sim::realistic_gunplay::zeroing_pitch_offset(p.speed, p.gravity, prof.zero_distance);
-                        let mut d = vec::normalize(p.vel);
-                        if pitch > 0.0 {
-                            let horiz = d[0].hypot(d[1]).max(1e-4);
-                            let ang = d[2].atan2(horiz) + pitch;
-                            let c_a = ang.cos();
-                            d = [d[0] / horiz * c_a, d[1] / horiz * c_a, ang.sin()];
-                        }
-                        p.vel = vec::scale(d, p.speed);
-                    }
+                    let drag = sofia_combat::apply_ballistic_profile(&mut p, ballistic);
                     let roll = c.rng.next_f32() < tracer_chance;
                     let rolled = !suppress_tracer && (tracer_over.map_or(roll, |o| o && tracer_chance > 0.0) || c.tracer_hold.is_some());
                     let suppress_tracer_model = suppress_tracer && p.hitscan && p.motion == Motion::Missile && p.explosion.is_none();
@@ -6639,22 +6627,7 @@ fn actor_attacks(
             ));
         let suppress_tracer = kill_cam.as_deref().is_some_and(crate::kill_cam::KillCam::no_tracer) && c.tracer_hold.is_none();
         for mut p in ps {
-            let mut drag = 0.0;
-            if let Some(prof) = npc_ballistic {
-                drag = prof.drag;
-                p.hitscan = false;
-                p.speed = prof.muzzle_speed;
-                p.gravity = fnv_sim::realistic_gunplay::GRAVITY_UNITS_PER_SEC2 * prof.gravity_scale;
-                let pitch = fnv_sim::realistic_gunplay::zeroing_pitch_offset(p.speed, p.gravity, prof.zero_distance);
-                let mut d = vec::normalize(p.vel);
-                if pitch > 0.0 {
-                    let horiz = d[0].hypot(d[1]).max(1e-4);
-                    let ang = d[2].atan2(horiz) + pitch;
-                    let c_a = ang.cos();
-                    d = [d[0] / horiz * c_a, d[1] / horiz * c_a, ang.sin()];
-                }
-                p.vel = vec::scale(d, p.speed);
-            }
+            let drag = sofia_combat::apply_ballistic_profile(&mut p, npc_ballistic);
             let roll = c.rng.next_f32() < tracer_chance;
             let rolled = !suppress_tracer && (tracer_over.map_or(roll, |o| o && tracer_chance > 0.0) || c.tracer_hold.is_some());
             let suppress_tracer_model = suppress_tracer && p.hitscan && p.motion == Motion::Missile && p.explosion.is_none();
