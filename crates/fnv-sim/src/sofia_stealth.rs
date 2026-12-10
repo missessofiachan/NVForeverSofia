@@ -176,31 +176,41 @@ struct BushVolume {
     cell: u64,
 }
 
-static BUSH_VOLUMES: OnceLock<Mutex<Vec<BushVolume>>> = OnceLock::new();
+const BUSH_GRID_CELL: f32 = 512.0;
+
+fn bush_bucket(x: f32, y: f32) -> (i32, i32) {
+    ((x / BUSH_GRID_CELL).floor() as i32, (y / BUSH_GRID_CELL).floor() as i32)
+}
+
+static BUSH_VOLUMES: OnceLock<Mutex<std::collections::HashMap<(i32, i32), Vec<BushVolume>>>> = OnceLock::new();
 static HAS_BUSHES: AtomicBool = AtomicBool::new(false);
 
 /// Register a bush/foliage concealment volume `(center_pos, radius)` when a cell spawns.
 pub fn register_bush_volume(pos: [f32; 3], radius: f32, cell: u64) {
-    let list = BUSH_VOLUMES.get_or_init(|| Mutex::new(Vec::new()));
-    if let Ok(mut guard) = list.lock() {
-        if guard.iter().any(|v| v.cell == cell
+    let grid = BUSH_VOLUMES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    if let Ok(mut guard) = grid.lock() {
+        let bucket = guard.entry(bush_bucket(pos[0], pos[1])).or_default();
+        if bucket.iter().any(|v| v.cell == cell
             && (v.pos[0] - pos[0]).abs() < 4.0
             && (v.pos[1] - pos[1]).abs() < 4.0
             && (v.pos[2] - pos[2]).abs() < 4.0)
         {
             return;
         }
-        guard.push(BushVolume { pos, radius, cell });
+        bucket.push(BushVolume { pos, radius, cell });
         HAS_BUSHES.store(true, Ordering::Relaxed);
     }
 }
 
 pub fn clear_bush_volumes(cell: u64) {
-    let Some(list) = BUSH_VOLUMES.get() else {
+    let Some(grid) = BUSH_VOLUMES.get() else {
         return;
     };
-    if let Ok(mut guard) = list.lock() {
-        guard.retain(|v| v.cell != cell);
+    if let Ok(mut guard) = grid.lock() {
+        guard.retain(|_, bucket| {
+            bucket.retain(|v| v.cell != cell);
+            !bucket.is_empty()
+        });
         HAS_BUSHES.store(!guard.is_empty(), Ordering::Relaxed);
     }
 }
@@ -210,18 +220,28 @@ pub fn in_bush_concealment(feet: [f32; 3]) -> bool {
     if !HAS_BUSHES.load(Ordering::Relaxed) {
         return false;
     }
-    let Some(list) = BUSH_VOLUMES.get() else {
+    let Some(grid) = BUSH_VOLUMES.get() else {
         return false;
     };
-    let Ok(guard) = list.lock() else {
+    let Ok(guard) = grid.lock() else {
         return false;
     };
-    guard.iter().any(|v| {
-        let dx = feet[0] - v.pos[0];
-        let dy = feet[1] - v.pos[1];
-        let dz = feet[2] - v.pos[2];
-        dx * dx + dy * dy <= v.radius * v.radius && dz >= -50.0 && dz <= v.radius + 40.0
-    })
+    let (bx, by) = bush_bucket(feet[0], feet[1]);
+    for dx_b in -1..=1 {
+        for dy_b in -1..=1 {
+            if let Some(bucket) = guard.get(&(bx + dx_b, by + dy_b)) {
+                if bucket.iter().any(|v| {
+                    let dx = feet[0] - v.pos[0];
+                    let dy = feet[1] - v.pos[1];
+                    let dz = feet[2] - v.pos[2];
+                    dx * dx + dy * dy <= v.radius * v.radius && dz >= -50.0 && dz <= v.radius + 40.0
+                }) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Max distance in game units (`0` = Perception-based, matching the compass).
@@ -453,23 +473,24 @@ mod tests {
     fn bush_volume_cap_does_not_evict_loaded_entries() {
         clear_bush_volumes(900);
         register_bush_volume([1.0, 1.0, 1.0], 75.0, 900);
-        let list = BUSH_VOLUMES.get().unwrap();
+        let grid = BUSH_VOLUMES.get().unwrap();
         {
-            let mut guard = list.lock().unwrap();
+            let mut guard = grid.lock().unwrap();
             guard.clear();
-            guard.reserve(4096);
             for i in 0..4096u64 {
-                guard.push(BushVolume {
-                    pos: [i as f32 * 100.0, 0.0, 0.0],
+                let pos = [i as f32 * 100.0, 0.0, 0.0];
+                guard.entry(bush_bucket(pos[0], pos[1])).or_default().push(BushVolume {
+                    pos,
                     radius: 75.0,
                     cell: 901,
                 });
             }
         }
         register_bush_volume([500_000.0, 500_000.0, 1.0], 75.0, 902);
-        let guard = list.lock().unwrap();
-        assert_eq!(guard.len(), 4097);
-        assert!(guard.iter().any(|v| v.cell == 901 && v.pos[0] == 0.0));
+        let guard = grid.lock().unwrap();
+        let total: usize = guard.values().map(Vec::len).sum();
+        assert_eq!(total, 4097);
+        assert!(guard.values().flatten().any(|v| v.cell == 901 && v.pos[0] == 0.0));
         drop(guard);
         clear_bush_volumes(901);
         clear_bush_volumes(902);
@@ -482,7 +503,7 @@ mod tests {
         register_bush_volume([20.0, 30.0, 10.0], 75.0, 903);
         register_bush_volume([20.0, 30.0, 110.0], 75.0, 903);
         let guard = BUSH_VOLUMES.get().unwrap().lock().unwrap();
-        assert_eq!(guard.iter().filter(|v| v.cell == 903).count(), 2);
+        assert_eq!(guard.values().flatten().filter(|v| v.cell == 903).count(), 2);
         drop(guard);
         clear_bush_volumes(903);
 

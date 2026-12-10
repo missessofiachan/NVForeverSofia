@@ -1554,7 +1554,9 @@ impl MenuModel {
             if row.folder.is_some() || row.count <= 0 {
                 continue;
             }
-            if !fnv_sim::custom_tweaks::is_auto_buy_item(row.item.0) {
+            if !fnv_sim::custom_tweaks::is_auto_buy_item(row.item.0)
+                || (fnv_sim::custom_tweaks::trash_auto_sell() && fnv_sim::custom_tweaks::is_trash_item(row.item.0))
+            {
                 continue;
             }
             let unit_price = row.price.unwrap_or(0.0).round() as i32;

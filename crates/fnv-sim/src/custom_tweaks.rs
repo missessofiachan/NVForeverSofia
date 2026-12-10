@@ -58,6 +58,8 @@ static SOFIA_SUPPRESSION_MAP: OnceLock<Mutex<HashMap<u32, f32>>> = OnceLock::new
 static SOFIA_HAS_SUPPRESSION: AtomicBool = AtomicBool::new(false);
 static SOFIA_HAS_FLEE_IMMUNE: AtomicBool = AtomicBool::new(false);
 static SOFIA_HAS_DOOR_HOLDS: AtomicBool = AtomicBool::new(false);
+static SOFIA_HAS_PIN_WINDOW: AtomicBool = AtomicBool::new(false);
+static SOFIA_HAS_LAST_SEEN: AtomicBool = AtomicBool::new(false);
 static SOFIA_NO_WORLD_BORDERS: AtomicBool = AtomicBool::new(false);
 
 pub fn no_world_borders() -> bool {
@@ -199,15 +201,26 @@ pub fn set_kill_rival_rep_amount(val: f32) {
     KILL_RIVAL_REP_AMOUNT.store(val.clamp(0.1, 100.0).to_bits(), Ordering::Relaxed);
 }
 
-static TRASH_AUTO_SELL: AtomicBool = AtomicBool::new(false);
-static TRASH_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
-static ITEM_MARKS_PATH: OnceLock<Mutex<Option<std::path::PathBuf>>> = OnceLock::new();
-
-fn item_set(lock: &OnceLock<Mutex<std::collections::HashSet<u32>>>) -> std::sync::MutexGuard<'_, std::collections::HashSet<u32>> {
-    lock.get_or_init(|| Mutex::new(std::collections::HashSet::new())).lock().unwrap_or_else(|e| e.into_inner())
+#[derive(Default)]
+struct ItemMarks {
+    path: Option<std::path::PathBuf>,
+    trash: HashSet<u32>,
+    auto_loot: HashSet<u32>,
+    auto_buy: HashSet<u32>,
+    auto_repair: HashSet<u32>,
 }
 
-fn parse_hex_ids(val: &str, out: &mut std::collections::HashSet<u32>) {
+static TRASH_AUTO_SELL: AtomicBool = AtomicBool::new(false);
+static AUTO_LOOT: AtomicBool = AtomicBool::new(false);
+static AUTO_BUY: AtomicBool = AtomicBool::new(false);
+static AUTO_REPAIR: AtomicBool = AtomicBool::new(false);
+static ITEM_MARKS: OnceLock<Mutex<ItemMarks>> = OnceLock::new();
+
+fn item_marks() -> std::sync::MutexGuard<'static, ItemMarks> {
+    ITEM_MARKS.get_or_init(|| Mutex::new(ItemMarks::default())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn parse_hex_ids(val: &str, out: &mut HashSet<u32>) {
     out.clear();
     for tok in val.split(',') {
         let t = tok.trim().trim_start_matches("0x").trim_start_matches("0X");
@@ -217,45 +230,62 @@ fn parse_hex_ids(val: &str, out: &mut std::collections::HashSet<u32>) {
     }
 }
 
-fn format_hex_ids(set: &std::collections::HashSet<u32>) -> String {
+fn format_hex_ids(set: &HashSet<u32>) -> String {
     let mut ids: Vec<u32> = set.iter().copied().collect();
     ids.sort_unstable();
     ids.into_iter().map(|id| format!("{id:08X}")).collect::<Vec<_>>().join(",")
 }
 
-/// Bind `sofia-item-marks.ini` for persistent `[TRASH]`, `[AUTO]`, and `[BUY]` item marks,
-/// and load any previously saved marks from disk.
+/// Bind `sofia-item-marks.ini` for persistent `[TRASH]`, `[AUTO]`, `[BUY]`, and `[REPAIR]`
+/// item marks, and load any previously saved marks from disk.
 pub fn init_item_marks_path(path: std::path::PathBuf) {
+    let mut m = item_marks();
     if let Ok(text) = std::fs::read_to_string(&path) {
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             match k.trim() {
-                "trash" => parse_hex_ids(v, &mut item_set(&TRASH_ITEMS)),
-                "auto_loot" => parse_hex_ids(v, &mut item_set(&AUTO_LOOT_ITEMS)),
-                "auto_buy" => parse_hex_ids(v, &mut item_set(&AUTO_BUY_ITEMS)),
-                "auto_repair" => parse_hex_ids(v, &mut item_set(&AUTO_REPAIR_ITEMS)),
+                "trash" => parse_hex_ids(v, &mut m.trash),
+                "auto_loot" => parse_hex_ids(v, &mut m.auto_loot),
+                "auto_buy" => parse_hex_ids(v, &mut m.auto_buy),
+                "auto_repair" => parse_hex_ids(v, &mut m.auto_repair),
                 _ => {}
             }
         }
     }
-    let mut slot = ITEM_MARKS_PATH.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
-    *slot = Some(path);
+    m.path = Some(path);
 }
 
-fn save_item_marks() {
-    let path = ITEM_MARKS_PATH
-        .get()
-        .and_then(|m| m.lock().ok())
-        .and_then(|g| g.clone());
-    let Some(path) = path else { return };
-    let trash = format_hex_ids(&item_set(&TRASH_ITEMS));
-    let auto_loot = format_hex_ids(&item_set(&AUTO_LOOT_ITEMS));
-    let auto_buy = format_hex_ids(&item_set(&AUTO_BUY_ITEMS));
-    let auto_repair = format_hex_ids(&item_set(&AUTO_REPAIR_ITEMS));
+fn save_item_marks_locked(m: &ItemMarks) {
+    let Some(path) = m.path.as_deref() else { return };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(&path, format!("trash={trash}\nauto_loot={auto_loot}\nauto_buy={auto_buy}\nauto_repair={auto_repair}\n"));
+    let body = format!(
+        "trash={}\nauto_loot={}\nauto_buy={}\nauto_repair={}\n",
+        format_hex_ids(&m.trash),
+        format_hex_ids(&m.auto_loot),
+        format_hex_ids(&m.auto_buy),
+        format_hex_ids(&m.auto_repair),
+    );
+    let _ = std::fs::write(path, body);
+}
+
+/// Return `(trash, auto_loot, auto_buy, auto_repair)` for `form_id` in a single lock
+/// (short-circuiting without locking when all four toggles are Off).
+pub fn item_mark_flags(form_id: u32) -> (bool, bool, bool, bool) {
+    let (t, l, b, r) = (trash_auto_sell(), auto_loot(), auto_buy(), auto_repair());
+    if !(t || l || b || r) {
+        return (false, false, false, false);
+    }
+    let Some(m) = ITEM_MARKS.get().and_then(|m| m.lock().ok()) else {
+        return (false, false, false, false);
+    };
+    (
+        t && m.trash.contains(&form_id),
+        l && m.auto_loot.contains(&form_id),
+        b && m.auto_buy.contains(&form_id),
+        r && m.auto_repair.contains(&form_id),
+    )
 }
 
 pub fn trash_auto_sell() -> bool {
@@ -267,29 +297,15 @@ pub fn set_trash_auto_sell(on: bool) {
 }
 
 pub fn toggle_trash_item(form_id: u32) -> bool {
-    let marked = {
-        let mut set = item_set(&TRASH_ITEMS);
-        if set.contains(&form_id) {
-            set.remove(&form_id);
-            false
-        } else {
-            set.insert(form_id);
-            true
-        }
-    };
-    save_item_marks();
+    let mut m = item_marks();
+    let marked = if m.trash.remove(&form_id) { false } else { m.trash.insert(form_id); true };
+    save_item_marks_locked(&m);
     marked
 }
 
 pub fn is_trash_item(form_id: u32) -> bool {
-    TRASH_ITEMS
-        .get()
-        .and_then(|m| m.lock().ok())
-        .is_some_and(|set| set.contains(&form_id))
+    ITEM_MARKS.get().and_then(|m| m.lock().ok()).is_some_and(|m| m.trash.contains(&form_id))
 }
-
-static AUTO_LOOT: AtomicBool = AtomicBool::new(false);
-static AUTO_LOOT_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
 
 pub fn auto_loot() -> bool {
     AUTO_LOOT.load(Ordering::Relaxed)
@@ -300,29 +316,15 @@ pub fn set_auto_loot(on: bool) {
 }
 
 pub fn toggle_auto_loot_item(form_id: u32) -> bool {
-    let marked = {
-        let mut set = item_set(&AUTO_LOOT_ITEMS);
-        if set.contains(&form_id) {
-            set.remove(&form_id);
-            false
-        } else {
-            set.insert(form_id);
-            true
-        }
-    };
-    save_item_marks();
+    let mut m = item_marks();
+    let marked = if m.auto_loot.remove(&form_id) { false } else { m.auto_loot.insert(form_id); true };
+    save_item_marks_locked(&m);
     marked
 }
 
 pub fn is_auto_loot_item(form_id: u32) -> bool {
-    AUTO_LOOT_ITEMS
-        .get()
-        .and_then(|m| m.lock().ok())
-        .is_some_and(|set| set.contains(&form_id))
+    ITEM_MARKS.get().and_then(|m| m.lock().ok()).is_some_and(|m| m.auto_loot.contains(&form_id))
 }
-
-static AUTO_BUY: AtomicBool = AtomicBool::new(false);
-static AUTO_BUY_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
 
 pub fn auto_buy() -> bool {
     AUTO_BUY.load(Ordering::Relaxed)
@@ -333,29 +335,15 @@ pub fn set_auto_buy(on: bool) {
 }
 
 pub fn toggle_auto_buy_item(form_id: u32) -> bool {
-    let marked = {
-        let mut set = item_set(&AUTO_BUY_ITEMS);
-        if set.contains(&form_id) {
-            set.remove(&form_id);
-            false
-        } else {
-            set.insert(form_id);
-            true
-        }
-    };
-    save_item_marks();
+    let mut m = item_marks();
+    let marked = if m.auto_buy.remove(&form_id) { false } else { m.auto_buy.insert(form_id); true };
+    save_item_marks_locked(&m);
     marked
 }
 
 pub fn is_auto_buy_item(form_id: u32) -> bool {
-    AUTO_BUY_ITEMS
-        .get()
-        .and_then(|m| m.lock().ok())
-        .is_some_and(|set| set.contains(&form_id))
+    ITEM_MARKS.get().and_then(|m| m.lock().ok()).is_some_and(|m| m.auto_buy.contains(&form_id))
 }
-
-static AUTO_REPAIR: AtomicBool = AtomicBool::new(false);
-static AUTO_REPAIR_ITEMS: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
 
 pub fn auto_repair() -> bool {
     AUTO_REPAIR.load(Ordering::Relaxed)
@@ -366,25 +354,14 @@ pub fn set_auto_repair(on: bool) {
 }
 
 pub fn toggle_auto_repair_item(form_id: u32) -> bool {
-    let marked = {
-        let mut set = item_set(&AUTO_REPAIR_ITEMS);
-        if set.contains(&form_id) {
-            set.remove(&form_id);
-            false
-        } else {
-            set.insert(form_id);
-            true
-        }
-    };
-    save_item_marks();
+    let mut m = item_marks();
+    let marked = if m.auto_repair.remove(&form_id) { false } else { m.auto_repair.insert(form_id); true };
+    save_item_marks_locked(&m);
     marked
 }
 
 pub fn is_auto_repair_item(form_id: u32) -> bool {
-    AUTO_REPAIR_ITEMS
-        .get()
-        .and_then(|m| m.lock().ok())
-        .is_some_and(|set| set.contains(&form_id))
+    ITEM_MARKS.get().and_then(|m| m.lock().ok()).is_some_and(|m| m.auto_repair.contains(&form_id))
 }
 
 static RETROACTIVE_EXPLORER: AtomicBool = AtomicBool::new(false);
@@ -655,6 +632,13 @@ pub fn sofia_prune_stale(clock: f32) {
     if let Some(m) = SOFIA_LAST_SEEN.get() {
         if let Ok(mut g) = m.lock() {
             g.retain(|_, &mut (_, _, t)| (clock - t) < 60.0);
+            SOFIA_HAS_LAST_SEEN.store(!g.is_empty(), Ordering::Relaxed);
+        }
+    }
+    if let Some(m) = SOFIA_PIN_WINDOW.get() {
+        if let Ok(mut g) = m.lock() {
+            g.retain(|_, &mut until| clock < until);
+            SOFIA_HAS_PIN_WINDOW.store(!g.is_empty(), Ordering::Relaxed);
         }
     }
     if let Some(m) = SOFIA_FLEE_IMMUNE.get() {
@@ -1059,12 +1043,13 @@ pub fn sofia_note_pinning(target_id: u32, clock: f32) {
             g.retain(|_, &mut until| clock < until);
         }
         g.insert(target_id, clock + 2.0);
+        SOFIA_HAS_PIN_WINDOW.store(true, Ordering::Relaxed);
     }
 }
 
 /// True when a squadmate is actively pinning `target_id` right now.
 pub fn sofia_target_is_pinned(target_id: u32, clock: f32) -> bool {
-    if !sofia_fireteam_roles() {
+    if !sofia_fireteam_roles() || !SOFIA_HAS_PIN_WINDOW.load(Ordering::Relaxed) {
         return false;
     }
     SOFIA_PIN_WINDOW
@@ -1094,13 +1079,14 @@ pub fn sofia_note_last_seen(actor_id: u32, target_id: u32, pos: [f32; 3], clock:
             g.retain(|_, &mut (_, _, t)| clock - t < 5.0);
         }
         g.insert(actor_id, (target_id, pos, clock));
+        SOFIA_HAS_LAST_SEEN.store(true, Ordering::Relaxed);
     }
 }
 
 /// If `actor_id` saw `target_id` within the last 2.5s, return that last known cover edge
 /// position for suppressive blind-fire.
 pub fn sofia_prefire_target(actor_id: u32, target_id: u32, clock: f32) -> Option<[f32; 3]> {
-    if !sofia_cover_prefire() {
+    if !sofia_cover_prefire() || !SOFIA_HAS_LAST_SEEN.load(Ordering::Relaxed) {
         return None;
     }
     let m = SOFIA_LAST_SEEN.get()?;
@@ -1341,8 +1327,11 @@ pub fn set_sofia_hrtf(on: bool) {
 mod sofia_tweak_tests {
     use super::*;
 
+    static SUPPRESSION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn disabling_suppression_clears_existing_levels() {
+        let _guard = SUPPRESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_sofia_suppression(true);
         sofia_add_suppression(0x1234, 75.0);
         assert_eq!(sofia_suppression_of(0x1234), 75.0);
@@ -1354,6 +1343,7 @@ mod sofia_tweak_tests {
 
     #[test]
     fn suppression_decays_without_entering_the_cover_branch() {
+        let _guard = SUPPRESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_sofia_suppression(true);
         sofia_add_suppression(0x5678, 30.0);
         sofia_decay_suppression(1.0);

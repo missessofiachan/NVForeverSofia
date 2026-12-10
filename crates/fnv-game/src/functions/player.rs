@@ -327,7 +327,8 @@ pub fn show_map(g: &mut Game, _ctx: &Ctx, a: &Args) -> Result<Value, String> {
 /// the engine's to add.
 impl Game<'_> {
     pub fn has_explorer_perk(&self) -> bool {
-        self.data.by_edid("Explorer").is_some_and(|p| self.player.perks.get(&p).is_some_and(|&r| r > 0))
+        !self.player.perks.is_empty()
+            && self.data.by_edid("Explorer").is_some_and(|p| self.player.perks.get(&p).is_some_and(|&r| r > 0))
     }
 
     pub fn map_marker_shown(&self, marker: FormId, hidden: bool) -> bool {

@@ -565,9 +565,12 @@ pub(crate) fn open_menus(
                     m.guest = true;
                     m.refresh(&mut sim.world)?;
                 }
-                let taken = m.auto_loot_marked(&mut sim.world)?;
+                let cid = FormId(c.container);
+                let owned = sim.refs.get(cid).is_some_and(|p| p.owner.is_some())
+                    || sim.world.peek(cid).is_some_and(|s| s.extra.owner.is_some());
+                let taken = if owned { 0 } else { m.auto_loot_marked(&mut sim.world)? };
                 if taken > 0 {
-                    info!("container: auto-looted {taken} marked item(s) from {}", FormId(c.container));
+                    info!("container: auto-looted {taken} marked item(s) from {cid}");
                     sounds.write(crate::ui_sounds::UiSound {
                         menu: crate::ui_sounds::UiMenu::Container,
                         event: crate::ui_sounds::UiEvent::TakeAll,
